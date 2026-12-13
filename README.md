@@ -1,6 +1,8 @@
 # Exterior Environment Terminal
 
-Live US weather from the National Weather Service, displayed in the style of the amber terminals from Portal.
+Live US weather from the National Weather Service on an amber 7-bit ASCII terminal, in the style of the terminals from Portal.
+
+The whole screen is a fixed character grid: about 120 columns on desktop and 44 on a phone. Borders, buttons, charts, widgets and the radar are all drawn with printable ASCII characters.
 
 It's a static site with no build step, no backend and no API keys. Everything runs in the browser.
 
@@ -9,7 +11,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
 - **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
 - **7-Day:** NWS period forecast; tap a period for the full text
-- **Radar:** NEXRAD composite loop over the last 30 minutes. Shows warning polygons and SPC outlook outlines, and offers amber or standard radar colors
+- **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength runs `. : - = + * # % @`, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
 - **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime.
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
@@ -28,11 +30,12 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `UNITS US` / `UNITS METRIC` | Units |
 | `CRT ON` / `CRT OFF` | Screen effects |
 | `SOUND ON` / `SOUND OFF` | Sound |
+| `RADAR ASCII` / `RADAR STANDARD` | Radar display |
 | `TEST ALARM` | Play the warning alarm |
 | `REFRESH` | Reload all data |
 | `HELP` | Command list |
 
-On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands.
+On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands. PgUp/PgDn, the mouse wheel or dragging scrolls a panel. Every bracketed `[ BUTTON ]` can be clicked or tapped.
 
 ## Limits
 
@@ -68,12 +71,15 @@ This repo deploys to GitHub Pages straight from `main` (Settings → Pages → D
 
 ```
 index.html
-css/eet.css        styling, CRT effects, phone layout
-js/main.js         state, refresh schedule, commands, warning takeover
+css/eet.css        colors, inverse video, CRT effects
+js/main.js         screen layout, input, refresh schedule, commands, warning takeover
+js/grid.js         character grid and row-diff renderer
+js/text.js         wrapping, tables, buttons
+js/panels.js       panel content as text lines
+js/asciiradar.js   ASCII radar (samples radar tiles into character cells)
+js/radar.js        standard Leaflet radar map
 js/api.js          data sources
-js/panels.js       panel rendering
-js/radar.js        Leaflet radar map and amber recoloring
-js/ascii.js        ASCII icons, charts, compass
+js/ascii.js        ASCII icons, block font, charts, compass, logo
 js/audio.js        Web Audio keyclicks, chime, alarm
 js/units.js        unit conversion
 data/us-10m.json   US state/county boundaries (us-atlas)

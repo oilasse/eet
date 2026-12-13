@@ -16,8 +16,11 @@ let tz;
 export function setTimeZone(zone) { tz = zone || undefined; }
 
 function df(opts) {
-  try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, ...opts }); }
-  catch { return new Intl.DateTimeFormat('en-US', opts); }
+  let f;
+  try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, ...opts }); }
+  catch { f = new Intl.DateTimeFormat('en-US', opts); }
+  // newer engines put narrow no-break spaces before AM/PM; keep output plain ASCII
+  return { format: d => f.format(d).replace(/[\u202F\u00A0]/g, ' ') };
 }
 
 export function fmtTime(iso, withZone = false) {

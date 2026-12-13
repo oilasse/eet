@@ -22,13 +22,13 @@ export function fmtTempC(q, withUnit = true) {
   const c = tempC(q);
   if (c == null) return '--';
   const n = metric() ? Math.round(c) : Math.round(c * 9 / 5 + 32);
-  return withUnit ? `${n}°${metric() ? 'C' : 'F'}` : `${n}°`;
+  return withUnit ? `${n}${metric() ? 'C' : 'F'}` : `${n}`;
 }
 
 export function fmtTempF(f, withUnit = true) {
   if (f == null) return '--';
   const n = metric() ? Math.round((f - 32) * 5 / 9) : Math.round(f);
-  return withUnit ? `${n}°${metric() ? 'C' : 'F'}` : `${n}°`;
+  return withUnit ? `${n}${metric() ? 'C' : 'F'}` : `${n}`;
 }
 
 // forecast temperature with its stated unit

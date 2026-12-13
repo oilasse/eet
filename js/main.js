@@ -1,125 +1,536 @@
-import { $, esc, setTimeZone, clockNow } from './util.js';
+import { $, setTimeZone, clockNow } from './util.js';
 import { load, save, settings, saveSettings } from './store.js';
 import * as api from './api.js';
 import * as P from './panels.js';
 import * as audio from './audio.js';
 import { pressureNum, fmtTempC } from './units.js';
-import { initRadar, radarVisible, setRadarCenter, refreshRadar, setWarnings, applyTint } from './radar.js';
+import { Grid, Screen } from './grid.js';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js';
+import { bigText, LOGO } from './ascii.js';
+import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js';
+import * as std from './radar.js';
 
 // ------------------------------------------------------------------ state
+if (!settings.radarMode) settings.radarMode = 'ascii';
+
 const state = {
-  loc: load('loc', null),          // {name, lat, lon}
+  loc: load('loc', null),
   favs: load('favs', []),
-  meta: null,                      // NWS point metadata
-  stations: null,
+  meta: null, stations: null,
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
   errors: {}, updated: {},
   panel: 'now',
   search: null,
+  open: new Set(),
+  scroll: {},
 };
-let ack = load('ack', {});         // alert id -> time acknowledged
-let seen = load('seen', {});       // alert id -> time first seen (for watch chimes)
+let ack = load('ack', {});
+let seen = load('seen', {});
 let locToken = 0;
+let version = 0;
+let frame = OFFSETS.length - 1;
+let playing = null;
+let takeoverAlerts = [];
+let flash = false;
 
 const TABS = [
-  ['now', 'Now'], ['hourly', 'Hourly'], ['week', '7-Day'], ['radar', 'Radar'],
-  ['alerts', 'Alerts'], ['afd', 'Discussion'], ['spc', 'SPC'], ['loc', 'Loc'], ['sys', 'Sys'],
+  ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['radar', 'RADAR', 'RADR'],
+  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'DISCUSSION', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'],
 ];
-
-// refresh intervals (ms)
 const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, areaAlerts: 60e3, radar: 300e3 };
+
+const screenEl = $('#screen');
+const screen = new Screen(screenEl);
+const cmdEl = $('#cmd');
+const mapEl = $('#map');
+const radar = new AsciiRadar(() => { radarVersion++; if (state.panel === 'radar') draw(); });
+let radarVersion = 0;
 
 // ------------------------------------------------------------------ log
 const logLines = [];
 function log(msg) {
-  logLines.push(`${clockNow()}  ${msg}`);
+  logLines.push(`${clockNow()}  ${ascii(msg)}`);
   while (logLines.length > 3) logLines.shift();
-  $('#log').innerHTML = logLines.map(l => `<div>${esc(l)}</div>`).join('');
+  draw();
 }
 
-// ------------------------------------------------------------------ rendering
-function renderTabs() {
+function invalidate() { version++; draw(); }
+
+// ------------------------------------------------------------------ geometry
+let cols = 80, rows = 30, cw = 10, lh = 20;
+let layout = null;
+
+function measure() {
+  const area = $('#area').getBoundingClientRect();
+  const m = $('#measure');
+  const ratio = m.getBoundingClientRect().width / 10 / 100;
+  const tier = area.width < 600 ? 44 : area.width < 1000 ? 80 : 120;
+  const fs = Math.max(9, Math.min(22, area.width / (tier * ratio)));
+  cw = fs * ratio;
+  lh = Math.round(fs * 1.3 * 10) / 10;
+  cols = Math.max(40, Math.floor(area.width / cw));
+  rows = Math.max(24, Math.floor(area.height / lh));
+  screenEl.style.fontSize = `${fs}px`;
+  screenEl.style.width = `${cols * cw}px`;
+  document.documentElement.style.setProperty('--lh', `${lh}px`);
+  screen.resize(rows);
+  radar.aspect = lh / cw;
+  layout = computeLayout();
+  placeInput();
+  draw();
+}
+
+function computeLayout() {
+  const phone = cols < 70;
+  const hb = phone ? 5 : 7;                  // header box height
+  const tabW = cols - 4;
+  const tabLines = flow(tabItems(phone), tabW, 1).length;
+  const tabRow = 1 + hb + (phone ? 1 : 0);   // phone gets a full-width location row
+  const sepTop = tabRow + tabLines;
+  const logN = phone ? 2 : 3;
+  const prompt = rows - 2;
+  const sepLog = prompt - logN - 1;
+  const sideW = cols >= 100 ? 30 : 0;
+  const div = sideW ? cols - sideW - 4 : cols - 1;
+  const c0 = sideW ? 3 : 2;
+  const pw = sideW ? div - 2 - c0 : cols - 2 - c0;
+  return {
+    phone, hb, tabRow, tabW, sepTop, logN, prompt, sepLog, sideW, div,
+    body: { r0: sepTop + 1, h: sepLog - sepTop - 1, c0, w: pw },
+    side: sideW ? { c0: div + 2, w: sideW } : null,
+  };
+}
+
+function placeInput() {
+  const l = layout;
+  Object.assign(cmdEl.style, {
+    left: `${4 * cw}px`, top: `${l.prompt * lh}px`,
+    width: `${(cols - 6) * cw}px`, height: `${lh}px`,
+  });
+}
+
+function tabItems(phone) {
   const n = state.alerts?.length || 0;
-  $('#tabs').innerHTML = TABS.map(([id, label]) => {
-    const badge = id === 'alerts' && n ? ` <span class="badge">${n}</span>` : '';
-    return `<button type="button" data-tab="${id}" aria-current="${state.panel === id}">${label}${badge}</button>`;
-  }).join('');
+  return TABS.map(([id, full, short]) => {
+    let label = phone ? short : full;
+    if (id === 'alerts' && n) label += ` ${n}`;
+    return phone ? seg(`[${label}]`, state.panel === id ? 'inv' : 'btn', `tab:${id}`) : btn(label, `tab:${id}`, state.panel === id);
+  });
 }
 
-function render() {
-  renderTabs();
-  const isRadar = state.panel === 'radar';
-  $('#map-wrap').hidden = !isRadar;
-  $('#panel-text').hidden = isRadar;
-  if (isRadar) {
-    initRadar($('#map'), $('#map-ctl'), $('#map-head'));
-    if (state.loc) setRadarCenterOnce();
-    radarVisible();
-    setWarnings([...(state.areaAlerts || []), ...(state.alerts || [])]);
-  } else {
+// ------------------------------------------------------------------ drawing
+let drawQueued = false;
+function draw() {
+  if (drawQueued || !layout) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; compose(); });
+}
+
+let panelCache = { key: null, out: null };
+function panelOut(w) {
+  const key = `${state.panel}|${w}|${version}|${settings.units}`;
+  if (panelCache.key !== key) {
     const fn = { now: P.now, hourly: P.hourly, week: P.week, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
-    const el = $('#panel-text');
-    const keepScroll = el.dataset.panel === state.panel ? el.scrollTop : 0;
-    // keep open <details> open across refreshes
-    const open = [...el.querySelectorAll('details')].map(d => d.open);
-    el.innerHTML = fn(state);
-    if (el.dataset.panel === state.panel) el.querySelectorAll('details').forEach((d, i) => { if (open[i] != null) d.open = open[i]; });
-    el.dataset.panel = state.panel;
-    el.scrollTop = keepScroll;
+    panelCache = { key, out: fn(state, w) };
   }
-  $('#side').innerHTML = P.side(state);
-  $('#loc-line').textContent = state.loc ? state.loc.name : 'No location set';
-  renderNums();
+  return panelCache.out;
+}
+
+function compose() {
+  const G = new Grid(rows, cols);
+  if (takeoverAlerts.length) {
+    drawTakeover(G);
+    screen.draw(G);
+    cmdEl.style.display = 'none';
+    mapEl.hidden = true;
+    return;
+  }
+  cmdEl.style.display = '';
+  const l = layout;
+  // frame
+  G.box(0, 0, rows, cols);
+  G.hline(l.sepTop, 0, cols);
+  G.hline(l.sepLog, 0, cols);
+  if (l.sideW) {
+    G.vline(l.sepTop + 1, l.div, l.sepLog - l.sepTop - 1);
+    G.put(l.sepTop, l.div, '+', 'line');
+    G.put(l.sepLog, l.div, '+', 'line');
+  }
+  drawHeader(G);
+  // tabs
+  flow(tabItems(l.phone), l.tabW, 1).forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
+  // body
+  if (state.panel === 'radar') drawRadar(G);
+  else {
+    mapEl.hidden = true;
+    drawPanel(G);
+  }
+  // side
+  if (l.side) {
+    const ls = P.side(state).slice(0, l.body.h);
+    ls.forEach((ln, i) => G.line(l.body.r0 + i, l.side.c0, ln, l.side.w, 'r'));
+  }
+  // log
+  const lw = cols - 4;
+  const shown = logLines.slice(-l.logN);
+  shown.forEach((t, i) => G.line(l.sepLog + 1 + (l.logN - shown.length) + i, 2, [seg(t, i === shown.length - 1 ? 'mid' : 'dim')], lw));
+  // prompt
+  drawPrompt(G);
+  screen.draw(G);
   document.body.classList.toggle('crt', !!settings.crt);
 }
 
+function drawHeader(G) {
+  const l = layout;
+  const hb = l.hb;
+  // widget boxes, right to left
+  let x = cols - 2;
+  if (!l.phone) {
+    const lw = LOGO[0].length + 2;
+    x -= lw;
+    G.box(1, x, hb, lw);
+    LOGO.forEach((s, i) => G.put(2 + i, x + 1, s, 'mid'));
+    x -= 1;
+  }
+  const nw = l.phone ? 8 : 9;
+  x -= nw;
+  G.box(1, x, hb, nw);
+  const p = state.obs?.p;
+  const nums = [
+    p ? fmtTempC(p.temperature) : '--',
+    p ? pressureNum(p.barometricPressure?.value != null ? p.barometricPressure : p.seaLevelPressure) : '--',
+    p && p.relativeHumidity?.value != null ? `${Math.round(p.relativeHumidity.value)}%` : '--',
+  ];
+  nums.forEach((s, i) => { if (i < hb - 2) G.line(2 + i, x + 1, [seg(s, 'mid')], nw - 3, 'r'); });
+  x -= 1;
+  const mw = l.phone ? 14 : 28;
+  x -= mw;
+  G.box(1, x, hb, mw);
+  drawMatrix(G, 2, x + 2, hb - 2, mw - 4);
+  // title block
+  const tw = x - 4;
+  const title = wrap('Exterior Environment Terminal', tw);
+  let r = 2;
+  for (const ln of title) { if (r > hb - 1) break; G.line(r++, 3, ln, tw); }
+  const where = [seg(ascii(state.loc ? state.loc.name : 'No location set'), 'mid')];
+  if (l.phone) G.line(hb + 1, 3, where, cols - 6);
+  else {
+    if (r <= hb) G.line(r++, 3, where, tw);
+    if (r <= hb) G.line(r++, 3, [seg(clockNow(), 'dim')], tw);
+  }
+}
+
+// Dot matrix: one column per hour ahead, lit to the chance of rain.
+let idle = Array.from({ length: 32 }, () => Math.random());
+function drawMatrix(G, r0, c0, h, w) {
+  const hp = state.hourly?.periods?.filter(p => new Date(p.endTime) > Date.now()).slice(0, w);
+  for (let c = 0; c < w; c++) {
+    const lit = hp && hp[c] ? Math.round(((hp[c].probabilityOfPrecipitation?.value ?? 0) / 100) * h) : Math.round(idle[c % idle.length] * h * 0.8);
+    for (let r = 0; r < h; r++) {
+      const on = h - r <= lit;
+      const fl = Math.random() < 0.04;
+      G.put(r0 + r, c0 + c, on ? '|' : '.', on ? (fl ? 'mid' : 'hi') : (fl ? 'mid' : 'dim'));
+    }
+  }
+  if (!hp && Math.random() < 0.3) idle[(Math.random() * idle.length) | 0] = Math.random();
+}
+
+function scrollBar(G, col, r0, h, total, off) {
+  if (total <= h) return;
+  const maxOff = total - h;
+  const thumb = r0 + 1 + Math.round((off / maxOff) * Math.max(0, h - 3));
+  for (let i = 0; i < h; i++) G.put(r0 + i, col, '|', 'line', '');
+  G.put(thumb, col, '#', 'mid');
+  G.put(r0, col, '^', off > 0 ? 'hi' : 'line', 'scroll:-page');
+  G.put(r0 + h - 1, col, 'v', off < maxOff ? 'hi' : 'line', 'scroll:+page');
+}
+
+function drawPanel(G) {
+  const b = layout.body;
+  const { lines } = panelOut(b.w);
+  const maxOff = Math.max(0, lines.length - b.h);
+  const off = Math.min(maxOff, Math.max(0, state.scroll[state.panel] || 0));
+  state.scroll[state.panel] = off;
+  for (let i = 0; i < b.h; i++) {
+    const ln = lines[off + i];
+    if (ln) G.line(b.r0 + i, b.c0, ln, b.w);
+  }
+  scrollBar(G, layout.div, b.r0, b.h, lines.length, off);
+}
+
+let radarCache = { key: null, res: null };
+let mapRegion = null;
+function drawRadar(G) {
+  const b = layout.body;
+  const w = b.w;
+  const ascii_ = settings.radarMode !== 'standard';
+  const header = [seg('Display EET-RDR-N0Q: '), seg('Base Reflectivity', 'mid')];
+  G.line(b.r0, b.c0, header, w);
+  const off = OFFSETS[frame];
+  const ctl = flow([
+    btn('<', 'r:prev'), btn(playing ? 'PAUSE' : 'PLAY', 'r:play'), btn('>', 'r:next'),
+    seg(off ? ` -${off} MIN ` : ' LATEST ', 'hi'),
+    btn('+', 'r:in'), btn('-', 'r:out'), btn('CENTER', 'r:center'),
+    btn(ascii_ ? 'STANDARD' : 'ASCII', 'r:mode'),
+  ], w);
+  const legend = ascii_
+    ? [seg('light ', 'dim'), seg(RAMP_LEGEND, 'hi'), seg(' heavy  ', 'dim'), seg('X', 'inv'), seg(' you  ', 'dim'), seg('  ', 'inv'), seg(' warning', 'dim')]
+    : [seg('Standard map. Drag and pinch inside the map.', 'dim')];
+  const legendLines = len(legend) > w ? [legend.slice(0, 3), legend.slice(3)] : [legend];
+  const mh = b.h - 1 - legendLines.length - ctl.length;
+  const r0 = b.r0 + 1;
+  mapRegion = { r0, c0: b.c0, h: mh, w };
+  if (!state.loc) {
+    mapEl.hidden = true;
+    wrap('Set a location first.', w, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0, ln, w));
+  } else if (ascii_) {
+    mapEl.hidden = true;
+    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}`;
+    if (radarCache.key !== key) radarCache = { key, res: radar.render(w, mh) };
+    const res = radarCache.res;
+    res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
+    if (res.blocked) {
+      const msg = wrap('Radar pixels could not be read in this browser. Use STANDARD.', w - 4, 'hi');
+      msg.forEach((ln, i) => G.line(r0 + 1 + i, b.c0 + 2, ln, w - 4));
+    }
+    const km = radar.kmPerCell();
+    const scale = settings.units === 'metric' ? `${km.toFixed(1)} km/col` : `${(km / 1.609).toFixed(1)} mi/col`;
+    G.line(b.r0, b.c0, [...header, seg(`  ${scale}${res.pending ? '  loading' : ''}`, 'dim')], w);
+  } else {
+    std.initRadar(mapEl);
+    Object.assign(mapEl.style, { left: `${b.c0 * cw}px`, top: `${r0 * lh}px`, width: `${w * cw}px`, height: `${mh * lh}px` });
+    const wasHidden = mapEl.hidden;
+    mapEl.hidden = false;
+    if (wasHidden) {
+      std.radarVisible();
+      std.setRadarCenter(state.loc.lat, state.loc.lon, state.loc.name);
+      std.setFrame(frame);
+      std.setWarnings([...(state.areaAlerts || []), ...(state.alerts || [])]);
+    }
+  }
+  legendLines.forEach((ln, i) => G.line(r0 + mh + i, b.c0, ln, w));
+  ctl.forEach((ln, i) => G.line(r0 + mh + legendLines.length + i, b.c0, ln, w));
+}
+
+function drawPrompt(G) {
+  const r = layout.prompt;
+  const avail = cols - 6;
+  const v = cmdEl.value.toUpperCase();
+  const pos = cmdEl.selectionStart ?? v.length;
+  const start = Math.max(0, pos - avail + 1);
+  G.put(r, 2, '>', 'hi');
+  G.put(r, 4, v.slice(start, start + avail), 'hi');
+  const cx = 4 + pos - start;
+  G.put(r, cx, v[pos] || ' ', 'curs');
+}
+
+function drawTakeover(G) {
+  const cls = flash ? 'flash' : 'line';
+  for (let c = 0; c < cols; c++) { G.put(0, c, '#', cls); G.put(rows - 1, c, '#', cls); }
+  for (let r = 0; r < rows; r++) { G.put(r, 0, '#', cls); G.put(r, cols - 1, '#', cls); G.put(r, 1, '#', cls); G.put(r, cols - 2, '#', cls); }
+  const w = cols - 8;
+  const a = takeoverAlerts[0];
+  const lines = [];
+  const big = bigText('WARNING');
+  if (big[0].length <= w) big.forEach(s => lines.push([seg(s, 'hi')]));
+  else lines.push([seg('W A R N I N G', 'hi')]);
+  lines.push([seg('')]);
+  lines.push(...wrap(a.event.toUpperCase(), w, 'hi'));
+  lines.push(...wrap(a.senderName || 'National Weather Service', w, 'mid'));
+  lines.push(...wrap(`Until ${new Date(a.ends || a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, w));
+  lines.push([seg('-'.repeat(w), 'line')]);
+  lines.push(...wrap(a.headline || '', w));
+  if (a.instruction) { lines.push([seg('-'.repeat(w), 'line')]); lines.push(...wrap(a.instruction, w, 'hi')); }
+  lines.push([seg('-'.repeat(w), 'line')]);
+  lines.push(...wrap(a.description || '', w, 'mid'));
+  if (takeoverAlerts.length > 1) {
+    lines.push([seg('-'.repeat(w), 'line')]);
+    lines.push(...wrap(`${takeoverAlerts.length - 1} more warning(s) for this location: ${takeoverAlerts.slice(1).map(x => x.event).join(', ')}`, w));
+  }
+  const h = rows - 7;
+  const maxOff = Math.max(0, lines.length - h);
+  const off = Math.min(maxOff, Math.max(0, state.scroll.takeover || 0));
+  state.scroll.takeover = off;
+  for (let i = 0; i < h; i++) if (lines[off + i]) G.line(2 + i, 4, lines[off + i], w);
+  scrollBar(G, cols - 3, 2, h, lines.length, off);
+  mapRegion = null;
+  layout.takeoverBody = { r0: 2, h, c0: 4, w };
+  const label = takeoverAlerts.length > 1 ? 'ACKNOWLEDGE ALL' : 'ACKNOWLEDGE';
+  G.line(rows - 4, 4, [seg(`[ ${label} ]`, 'inv', 'ack')], w);
+}
+
+// ------------------------------------------------------------------ navigation
+function show(panel) {
+  state.panel = panel;
+  if (panel === 'radar') { centerRadarOnce(); tick(); }
+  draw();
+}
+
 let centeredFor = null;
-function setRadarCenterOnce() {
+function centerRadarOnce() {
+  if (!state.loc) return;
   const key = `${state.loc.lat},${state.loc.lon}`;
   if (centeredFor === key) return;
   centeredFor = key;
-  setRadarCenter(state.loc.lat, state.loc.lon, state.loc.name);
+  radar.center(state.loc.lat, state.loc.lon, layout?.phone ? 6 : 4);
+  radar.setWarnings([...(state.areaAlerts || []), ...(state.alerts || [])]);
+  if (!mapEl.hidden) std.setRadarCenter(state.loc.lat, state.loc.lon, state.loc.name);
 }
 
-function show(panel) {
-  state.panel = panel;
-  render();
-  if (panel === 'radar') tick();
+function setFrame(i) {
+  frame = (i + OFFSETS.length) % OFFSETS.length;
+  radar.frame = frame;
+  std.setFrame(frame);
+  draw();
 }
 
-// ------------------------------------------------------------------ widgets
-function renderNums() {
-  const p = state.obs?.p;
-  $('#n1').textContent = p ? fmtTempC(p.temperature, false) : '--';
-  $('#n2').textContent = p ? pressureNum(p.barometricPressure?.value != null ? p.barometricPressure : p.seaLevelPressure) : '--';
-  $('#n3').textContent = p && p.relativeHumidity?.value != null ? Math.round(p.relativeHumidity.value) : '--';
+function togglePlay() {
+  if (playing) { clearInterval(playing); playing = null; draw(); return; }
+  let held = false;
+  playing = setInterval(() => {
+    if (frame === OFFSETS.length - 1 && !held) { held = true; return; }
+    held = false;
+    setFrame(frame + 1);
+  }, 650);
+  draw();
 }
 
-// Dot matrix: 24 columns, one per hour ahead, lit to the chance of rain.
-// Without data it shows a scattered idle pattern.
-const matrix = $('#w-matrix canvas');
-const mctx = matrix.getContext('2d');
-const COLS = 24, ROWS = 10;
-let idle = Array.from({ length: COLS }, () => Math.random());
-function drawMatrix() {
-  const w = matrix.width, h = matrix.height;
-  mctx.clearRect(0, 0, w, h);
-  const cw = w / COLS, rh = h / ROWS;
-  const hp = state.hourly?.periods?.filter(p => new Date(p.endTime) > Date.now()).slice(0, COLS);
-  for (let c = 0; c < COLS; c++) {
-    let lit;
-    if (hp && hp[c]) lit = Math.round(((hp[c].probabilityOfPrecipitation?.value ?? 0) / 100) * ROWS);
-    else lit = Math.round(idle[c] * ROWS * 0.8);
-    for (let r = 0; r < ROWS; r++) {
-      const on = ROWS - r <= lit;
-      const flick = Math.random() < 0.03;
-      mctx.fillStyle = on ? (flick ? '#9a7a2c' : '#d9b350') : (flick ? '#7a5a22' : '#4d3510');
-      mctx.fillRect(c * cw + cw * 0.2, r * rh + rh * 0.35, cw * 0.6, Math.max(2, rh * 0.3));
+function scrollBy(n) {
+  if (takeoverAlerts.length) state.scroll.takeover = (state.scroll.takeover || 0) + n;
+  else state.scroll[state.panel] = (state.scroll[state.panel] || 0) + n;
+  draw();
+}
+
+function act(a) {
+  audio.keyClick();
+  const [kind, ...rest] = a.split(':');
+  const arg = rest.join(':');
+  if (kind === 'tab') return show(arg);
+  if (kind === 'cmd') return exec(arg);
+  if (kind === 'toggle') {
+    if (state.open.has(arg)) state.open.delete(arg); else state.open.add(arg);
+    return invalidate();
+  }
+  if (kind === 'pick') {
+    const r = state.search?.results?.[+arg];
+    if (r) { state.search = null; setLocation({ name: r.name, lat: r.lat, lon: r.lon }); show('now'); }
+    return;
+  }
+  if (kind === 'set') {
+    const [k, v] = arg.split('=');
+    return setOpt(k, v === 'true' ? true : v === 'false' ? false : v);
+  }
+  if (kind === 'jump') {
+    const idx = panelOut(layout.body.w).anchors[arg];
+    if (idx != null) { state.scroll[state.panel] = idx; draw(); }
+    return;
+  }
+  if (kind === 'link') return window.open(arg, '_blank', 'noopener');
+  if (kind === 'search') { cmdEl.value = 'LOC '; cmdEl.focus(); cmdEl.setSelectionRange(4, 4); return draw(); }
+  if (kind === 'scroll') {
+    const h = takeoverAlerts.length ? layout.takeoverBody.h : layout.body.h;
+    return scrollBy(arg === '-page' ? -(h - 2) : h - 2);
+  }
+  if (kind === 'ack') return acknowledge();
+  if (kind === 'r') {
+    const ascii_ = settings.radarMode !== 'standard';
+    if (arg === 'prev') { if (playing) togglePlay(); setFrame(frame - 1); }
+    if (arg === 'next') { if (playing) togglePlay(); setFrame(frame + 1); }
+    if (arg === 'play') togglePlay();
+    if (arg === 'in') { if (ascii_) radar.zoom(1 / 1.6); else std.zoomBy(1); draw(); }
+    if (arg === 'out') { if (ascii_) radar.zoom(1.6); else std.zoomBy(-1); draw(); }
+    if (arg === 'center') { radar.recenter(); std.recenter(); draw(); }
+    if (arg === 'mode') setOpt('radarMode', ascii_ ? 'standard' : 'ascii');
+  }
+}
+
+screenEl.addEventListener('click', e => {
+  if (suppressClick) { suppressClick = false; return; }
+  const t = e.target.closest('[data-a]');
+  if (t) act(t.dataset.a);
+});
+
+// ------------------------------------------------------------------ drag, pinch, wheel
+let suppressClick = false;
+const pointers = new Map();
+let drag = null;
+
+function cellAt(e) {
+  const r = screenEl.getBoundingClientRect();
+  return { c: (e.clientX - r.left) / cw, r: (e.clientY - r.top) / lh };
+}
+function inRegion(p, reg) {
+  return reg && p.r >= reg.r0 && p.r < reg.r0 + reg.h && p.c >= reg.c0 && p.c < reg.c0 + reg.w;
+}
+
+screenEl.addEventListener('pointerdown', e => {
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  const p = cellAt(e);
+  const onMap = state.panel === 'radar' && settings.radarMode !== 'standard' && inRegion(p, mapRegion) && !takeoverAlerts.length;
+  if (pointers.size === 2 && onMap) {
+    const [a, b] = [...pointers.values()];
+    drag = { kind: 'pinch', dist: Math.hypot(a.x - b.x, a.y - b.y) };
+    return;
+  }
+  drag = { kind: onMap ? 'map' : 'scroll', x: e.clientX, y: e.clientY, lx: e.clientX, ly: e.clientY, moved: false, acc: 0 };
+});
+
+screenEl.addEventListener('pointermove', e => {
+  if (!pointers.has(e.pointerId) || !drag) return;
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (drag.kind === 'pinch' && pointers.size === 2) {
+    const [a, b] = [...pointers.values()];
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    if (drag.dist > 0 && Math.abs(d / drag.dist - 1) > 0.08) {
+      radar.zoom(drag.dist / d);
+      drag.dist = d;
+      suppressClick = true;
+      draw();
+    }
+    return;
+  }
+  if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return;
+  drag.moved = true;
+  suppressClick = true;
+  if (drag.kind === 'map') {
+    const dc = (e.clientX - drag.lx) / cw, dr = (e.clientY - drag.ly) / lh;
+    if (Math.abs(dc) >= 1 || Math.abs(dr) >= 1) {
+      const ic = Math.trunc(dc), ir = Math.trunc(dr);
+      radar.pan(-ic, -ir);
+      drag.lx += ic * cw;
+      drag.ly += ir * lh;
+      draw();
+    }
+  } else {
+    const dr = (e.clientY - drag.ly) / lh;
+    if (Math.abs(dr) >= 1) {
+      const ir = Math.trunc(dr);
+      scrollBy(-ir);
+      drag.ly += ir * lh;
     }
   }
-  if (!hp && Math.random() < 0.2) idle[(Math.random() * COLS) | 0] = Math.random();
-}
-setInterval(drawMatrix, 250);
+});
+
+const endPointer = e => {
+  pointers.delete(e.pointerId);
+  if (!pointers.size) {
+    if (drag && !drag.moved && drag.kind !== 'pinch') suppressClick = false;
+    drag = null;
+  }
+};
+screenEl.addEventListener('pointerup', endPointer);
+screenEl.addEventListener('pointercancel', endPointer);
+
+screenEl.addEventListener('wheel', e => {
+  e.preventDefault();
+  const p = cellAt(e);
+  if (state.panel === 'radar' && settings.radarMode !== 'standard' && inRegion(p, mapRegion)) {
+    radar.zoom(e.deltaY > 0 ? 1.25 : 0.8);
+    draw();
+  } else {
+    scrollBy(Math.sign(e.deltaY) * 3);
+  }
+}, { passive: false });
 
 // ------------------------------------------------------------------ data loading
 function fail(key, e) {
@@ -140,10 +551,12 @@ async function loadMeta() {
     state.errors.meta = e?.status === 404 ? 'outside NWS coverage' : e.message;
     log(e?.status === 404 ? 'Location is outside National Weather Service coverage.' : `NWS point lookup failed: ${e.message}`);
     for (const k of ['obs', 'fc', 'hourly', 'alerts', 'afd', 'spc']) state.errors[k] = state.errors.meta;
-    render();
+    invalidate();
     return false;
   }
 }
+
+function allAlerts() { return [...(state.areaAlerts || []), ...(state.alerts || [])]; }
 
 const jobs = {
   async obs() {
@@ -152,16 +565,20 @@ const jobs = {
   },
   async fc() { state.fc = await api.getForecast(state.meta.forecastUrl); },
   async hourly() { state.hourly = await api.getForecast(state.meta.hourlyUrl); },
-  async alerts() { state.alerts = await api.getAlertsPoint(state.loc.lat, state.loc.lon); processAlerts(); },
+  async alerts() {
+    state.alerts = await api.getAlertsPoint(state.loc.lat, state.loc.lon);
+    processAlerts();
+    radar.setWarnings(allAlerts());
+  },
   async afd() { state.afd = await api.getAFD(state.meta.office); },
   async spc() { state.spc = await api.getSPC(state.loc.lat, state.loc.lon); },
   async areaAlerts() {
-    if (state.meta?.state || state.meta?.city) {
-      state.areaAlerts = state.meta.state ? await api.getAlertsArea(state.meta.state) : [];
-      setWarnings([...(state.areaAlerts || []), ...(state.alerts || [])]);
-    }
+    if (!state.meta?.state) return;
+    state.areaAlerts = await api.getAlertsArea(state.meta.state);
+    radar.setWarnings(allAlerts());
+    std.setWarnings(allAlerts());
   },
-  async radar() { refreshRadar(); },
+  async radar() { radar.refresh(); std.refreshRadar(); },
 };
 
 const inflight = {};
@@ -180,7 +597,7 @@ async function run(key) {
     inflight[key] = false;
     if (token === locToken) {
       state.updated[key] = Date.now();
-      render();
+      invalidate();
     }
   }
 }
@@ -207,25 +624,24 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, errors: {}, updated: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, errors: {}, updated: {}, scroll: {} });
   centeredFor = null;
+  if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);
-  render();
+  invalidate();
   tick(true);
 }
 
 // ------------------------------------------------------------------ alerts and takeover
 function processAlerts() {
   const now = Date.now();
-  // prune bookkeeping older than two days
   for (const m of [ack, seen]) for (const k of Object.keys(m)) if (now - m[k] > 172800e3) delete m[k];
-  const pending = [];
+  const pend = [];
   for (const a of state.alerts) {
     if (a.messageType === 'Cancel') continue;
     const refs = (a.references || []).map(r => r.identifier || r['@id']);
     const isWarning = /Warning$/.test(a.event || '');
-    const acked = ack[a.id] || refs.some(r => ack[r]);
-    if (isWarning && !acked) pending.push(a);
+    if (isWarning && !(ack[a.id] || refs.some(r => ack[r]))) pend.push(a);
     if (!seen[a.id]) {
       const continuation = refs.some(r => seen[r]);
       seen[a.id] = now;
@@ -237,56 +653,39 @@ function processAlerts() {
   }
   save('seen', seen);
   save('ack', ack);
-  showTakeover(pending);
-}
-
-let takeoverAlerts = [];
-function showTakeover(list) {
-  takeoverAlerts = list;
-  const el = $('#takeover');
-  if (!list.length) {
-    el.hidden = true;
+  const was = takeoverAlerts.length;
+  takeoverAlerts = pend;
+  if (pend.length) {
+    if (!was) { state.scroll.takeover = 0; log(`${pend[0].event} issued for this location`); }
+    document.title = `${pend[0].event.toUpperCase()} | EET`;
+    audio.startAlarm();
+    cmdEl.blur();
+  } else {
     audio.stopAlarm();
     document.title = 'Exterior Environment Terminal';
-    return;
   }
-  const a = list[0];
-  const more = list.length > 1 ? `<div class="sep"></div><div>${list.length - 1} more warning${list.length > 2 ? 's' : ''} for this location: ${esc(list.slice(1).map(x => x.event).join(', '))}</div>` : '';
-  $('#to-body').innerHTML = `
-    <div class="ev" id="to-event">${esc(a.event)}</div>
-    <div class="mid">${esc(a.senderName || 'National Weather Service')}</div>
-    <div>Until ${esc(new Date(a.ends || a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }))}</div>
-    <div class="sep"></div>
-    <div class="wrap">${esc(a.headline || '')}</div>
-    ${a.instruction ? `<div class="sep"></div><div class="wrap hi">${esc(a.instruction)}</div>` : ''}
-    <div class="sep"></div>
-    <div class="wrap mid">${esc(a.description || '')}</div>
-    ${more}`;
-  $('#to-ack').textContent = list.length > 1 ? 'Acknowledge all' : 'Acknowledge';
-  const wasHidden = el.hidden;
-  el.hidden = false;
-  document.title = `${a.event.toUpperCase()} | EET`;
-  if (wasHidden) { log(`${a.event} issued for this location`); $('#to-ack').focus(); }
-  audio.startAlarm();
+  draw();
 }
 
-$('#to-ack').addEventListener('click', () => {
+function acknowledge() {
   const now = Date.now();
   for (const a of takeoverAlerts) {
     ack[a.id] = now;
     for (const r of a.references || []) ack[r.identifier || r['@id']] = now;
   }
   save('ack', ack);
+  takeoverAlerts = [];
+  audio.stopAlarm();
+  document.title = 'Exterior Environment Terminal';
   log('Warning acknowledged');
-  showTakeover([]);
-  if (state.panel !== 'alerts') show('alerts');
-});
+  show('alerts');
+}
 
 // ------------------------------------------------------------------ location actions
 async function search(q) {
   state.panel = 'loc';
   state.search = { q, busy: true, results: [] };
-  render();
+  invalidate();
   try {
     const results = await api.geocode(q);
     state.search = { q, results };
@@ -294,7 +693,7 @@ async function search(q) {
   } catch (e) {
     state.search = { q, error: `Search failed: ${e.message}`, results: [] };
   }
-  render();
+  invalidate();
 }
 
 async function useGPS() {
@@ -303,19 +702,13 @@ async function useGPS() {
     const { lat, lon } = await api.deviceLocation();
     const loc = { name: `${lat.toFixed(3)}, ${lon.toFixed(3)}`, lat, lon };
     setLocation(loc, false);
-    // name the place from NWS metadata once it arrives
     const wait = setInterval(() => {
-      if (state.loc !== loc) return clearInterval(wait);
+      if (state.loc !== loc || state.errors.meta) return clearInterval(wait);
       if (state.meta) {
         clearInterval(wait);
-        if (state.meta.city) {
-          loc.name = `Near ${state.meta.city}, ${state.meta.state}`;
-          save('loc', loc);
-          render();
-        }
+        if (state.meta.city) { loc.name = `Near ${state.meta.city}, ${state.meta.state}`; save('loc', loc); invalidate(); }
         log(`Location set: ${loc.name}`);
       }
-      if (state.errors.meta) clearInterval(wait);
     }, 300);
     if (state.panel === 'loc') show('now');
   } catch (e) {
@@ -330,21 +723,15 @@ function saveFav(name) {
   state.favs.push(f);
   save('favs', state.favs);
   log(`Saved favorite ${state.favs.length}: ${f.name}`);
-  render();
+  invalidate();
 }
 
 // ------------------------------------------------------------------ commands
 const PANEL_CMDS = { NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
 
 function summary(panel) {
-  if (panel === 'now' && state.obs) {
-    const p = state.obs.p;
-    return `${fmtTempC(p.temperature)} ${p.textDescription || ''}, station ${state.obs.station.id}`;
-  }
-  if (panel === 'week' && state.fc?.periods?.[0]) {
-    const f = state.fc.periods[0];
-    return `${f.name}: ${f.shortForecast}`;
-  }
+  if (panel === 'now' && state.obs) return `${fmtTempC(state.obs.p.temperature)} ${state.obs.p.textDescription || ''}, station ${state.obs.station.id}`;
+  if (panel === 'week' && state.fc?.periods?.[0]) return `${state.fc.periods[0].name}: ${state.fc.periods[0].shortForecast}`;
   if (panel === 'alerts' && state.alerts) return state.alerts.length ? `${state.alerts.length} active: ${state.alerts.map(a => a.event).join(', ')}` : 'No active alerts';
   if (panel === 'spc' && state.spc) return `Day 1: ${state.spc.days[0].cat || 'no risk area'} at this location`;
   return null;
@@ -353,8 +740,9 @@ function summary(panel) {
 function setOpt(key, val) {
   settings[key] = val;
   saveSettings();
-  if (key === 'radarTint') applyTint();
-  render();
+  if (key === 'radarTint') std.applyTint();
+  if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; }
+  invalidate();
 }
 
 function exec(raw) {
@@ -381,7 +769,7 @@ function exec(raw) {
       const [f] = state.favs.splice(i, 1);
       save('favs', state.favs);
       log(`Deleted favorite: ${f.name}`);
-      return render();
+      return invalidate();
     }
     const i = parseInt(A, 10) - 1;
     if (state.favs[i]) return setLocation({ ...state.favs[i] });
@@ -393,13 +781,13 @@ function exec(raw) {
     return log('Usage: UNITS US or UNITS METRIC');
   }
   if (C === 'CRT' || C === 'SOUND') {
-    const k = C.toLowerCase();
-    if (A === 'ON' || A === 'OFF') { setOpt(k, A === 'ON'); return log(`${C} ${A}`); }
+    if (A === 'ON' || A === 'OFF') { setOpt(C.toLowerCase(), A === 'ON'); return log(`${C} ${A}`); }
     return log(`Usage: ${C} ON or ${C} OFF`);
   }
+  if (C === 'RADAR' && (A === 'ASCII' || A === 'STANDARD')) { setOpt('radarMode', A.toLowerCase()); return show('radar'); }
   if (C === 'TEST' && A === 'ALARM') return testAlarm();
   if (C === 'REFRESH') { log('Refreshing all data'); return tick(true); }
-  if (C === 'CLEAR' || C === 'CLS') { logLines.length = 0; $('#log').innerHTML = ''; return; }
+  if (C === 'CLEAR' || C === 'CLS') { logLines.length = 0; return draw(); }
   if (PANEL_CMDS[C]) {
     show(PANEL_CMDS[C]);
     const s = summary(PANEL_CMDS[C]);
@@ -416,98 +804,64 @@ function testAlarm() {
   log('Alarm test: 3 cycles. Run TEST ALARM again to stop.');
 }
 
-// ------------------------------------------------------------------ input wiring
-const cmdEl = $('#cmd');
-const cursorEl = $('#cursor');
-function placeCursor() {
-  const pos = cmdEl.selectionStart ?? cmdEl.value.length;
-  const chW = parseFloat(getComputedStyle(cmdEl).fontSize) * 0.602; // DejaVu Sans Mono advance
-  const ls = parseFloat(getComputedStyle(cmdEl).letterSpacing) || 0;
-  cursorEl.style.left = `${pos * (chW + ls) - cmdEl.scrollLeft}px`;
-  cursorEl.style.fontSize = getComputedStyle(cmdEl).fontSize;
-}
-['input', 'keyup', 'click', 'focus', 'select'].forEach(ev => cmdEl.addEventListener(ev, placeCursor));
-cmdEl.addEventListener('keydown', e => { if (e.key.length === 1 || e.key === 'Backspace') audio.keyClick(); });
-
+// ------------------------------------------------------------------ keyboard
 const history = load('history', []);
 let hIdx = history.length;
+['input', 'keyup', 'click', 'focus', 'blur', 'select'].forEach(ev => cmdEl.addEventListener(ev, draw));
 cmdEl.addEventListener('keydown', e => {
-  if (e.key === 'ArrowUp' && history.length) { hIdx = Math.max(0, hIdx - 1); cmdEl.value = history[hIdx]; e.preventDefault(); setTimeout(placeCursor); }
-  if (e.key === 'ArrowDown' && history.length) { hIdx = Math.min(history.length, hIdx + 1); cmdEl.value = history[hIdx] || ''; e.preventDefault(); setTimeout(placeCursor); }
-});
-
-$('#cmdform').addEventListener('submit', e => {
-  e.preventDefault();
-  const v = cmdEl.value;
-  cmdEl.value = '';
-  placeCursor();
-  if (v.trim()) {
-    history.push(v.trim());
-    while (history.length > 50) history.shift();
-    save('history', history);
-    hIdx = history.length;
-    exec(v);
-  }
-});
-
-document.addEventListener('click', e => {
-  const tab = e.target.closest('[data-tab]');
-  if (tab) { audio.keyClick(); return show(tab.dataset.tab); }
-  const c = e.target.closest('[data-cmd]');
-  if (c) { audio.keyClick(); return exec(c.dataset.cmd); }
-  const pick = e.target.closest('[data-pick]');
-  if (pick && state.search?.results) {
-    const r = state.search.results[+pick.dataset.pick];
-    if (r) { state.search = null; setLocation({ name: r.name, lat: r.lat, lon: r.lon }); show('now'); }
-    return;
-  }
-  const set = e.target.closest('[data-set]');
-  if (set) {
-    audio.keyClick();
-    const [k, v] = set.dataset.set.split('=');
-    const val = v === 'true' ? true : v === 'false' ? false : v;
-    return setOpt(k, val);
-  }
-  const jump = e.target.closest('[data-jump]');
-  if (jump) {
-    const t = document.getElementById(jump.dataset.jump);
-    if (t) t.scrollIntoView({ block: 'start' });
-  }
-});
-
-document.addEventListener('submit', e => {
-  if (e.target.id === 'loc-search') {
+  if (e.key.length === 1 || e.key === 'Backspace') audio.keyClick();
+  if (e.key === 'ArrowUp' && history.length) { hIdx = Math.max(0, hIdx - 1); cmdEl.value = history[hIdx]; e.preventDefault(); draw(); }
+  if (e.key === 'ArrowDown' && history.length) { hIdx = Math.min(history.length, hIdx + 1); cmdEl.value = history[hIdx] || ''; e.preventDefault(); draw(); }
+  if (e.key === 'Enter') {
     e.preventDefault();
-    const q = $('#loc-q').value.trim();
-    if (q) search(q);
+    const v = cmdEl.value;
+    cmdEl.value = '';
+    draw();
+    if (v.trim()) {
+      history.push(v.trim());
+      while (history.length > 50) history.shift();
+      save('history', history);
+      hIdx = history.length;
+      exec(v);
+    }
   }
 });
 
-// audio unlock on first interaction
-const unlock = () => audio.unlock();
-document.addEventListener('pointerdown', unlock);
-document.addEventListener('keydown', unlock);
-
-// keyboard: typing anywhere goes to the command line (desktop)
 document.addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const t = e.target;
-  if (t.matches?.('input, textarea, select, button') || !$('#takeover').hidden) return;
+  if (takeoverAlerts.length) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acknowledge(); }
+    else if (e.key === 'PageDown' || e.key === 'ArrowDown') scrollBy(5);
+    else if (e.key === 'PageUp' || e.key === 'ArrowUp') scrollBy(-5);
+    return;
+  }
+  if (e.key === 'PageDown') { e.preventDefault(); return scrollBy(layout.body.h - 2); }
+  if (e.key === 'PageUp') { e.preventDefault(); return scrollBy(-(layout.body.h - 2)); }
+  if (e.target === cmdEl) return;
   if (e.key.length === 1) cmdEl.focus();
 });
 
+const unlock = () => audio.unlock();
+document.addEventListener('pointerdown', unlock);
+document.addEventListener('keydown', unlock);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
-window.addEventListener('resize', placeCursor);
+
+let resizeT = 0;
+window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(measure, 120); });
+
+// periodic redraws: matrix flicker, header clock, takeover flash
+setInterval(() => { if (!takeoverAlerts.length) draw(); }, 350);
+setInterval(() => { if (takeoverAlerts.length) { flash = !flash; draw(); } }, 500);
 
 // ------------------------------------------------------------------ start
-render();
-placeCursor();
-if (state.loc) {
-  log(`Location: ${state.loc.name}`);
-  tick(true);
-} else {
-  state.panel = 'loc';
-  render();
-  log('Set a location to begin. Type HELP for commands.');
-}
-setInterval(() => tick(), 15e3);
+document.fonts.ready.then(() => {
+  measure();
+  if (state.loc) {
+    log(`Location: ${state.loc.name}`);
+    tick(true);
+  } else {
+    state.panel = 'loc';
+    log('Set a location to begin. Type HELP for commands.');
+  }
+  setInterval(() => tick(), 15e3);
+});

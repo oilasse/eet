@@ -1,6 +1,7 @@
-// ASCII icons and text graphs.
+// ASCII art: sky icons, block-letter font, charts, compass, logo, dot matrix.
+// Everything here is printable 7-bit ASCII.
 
-import { esc } from './util.js';
+import { seg } from './text.js';
 
 const ICONS = {
   clearDay: [
@@ -88,8 +89,9 @@ const ICONS = {
     '             ',
   ],
 };
+export const ICON_W = 13;
 
-export function iconFor(text, isDay = true) {
+export function icon(text, isDay = true) {
   const t = (text || '').toLowerCase();
   if (!t) return ICONS.unknown;
   if (/thunder|t-storm|tstm/.test(t)) return ICONS.thunder;
@@ -104,14 +106,44 @@ export function iconFor(text, isDay = true) {
   return ICONS.unknown;
 }
 
-export function iconHTML(text, isDay) {
-  return `<pre class="icon">${esc(iconFor(text, isDay).join('\n'))}</pre>`;
+// 5-row block font
+const FONT = {
+  '0': [' ### ', '#   #', '#   #', '#   #', ' ### '],
+  '1': ['  #  ', ' ##  ', '  #  ', '  #  ', ' ### '],
+  '2': [' ### ', '#   #', '  ## ', ' #   ', '#####'],
+  '3': ['#### ', '    #', ' ### ', '    #', '#### '],
+  '4': ['#   #', '#   #', '#####', '    #', '    #'],
+  '5': ['#####', '#    ', '#### ', '    #', '#### '],
+  '6': [' ### ', '#    ', '#### ', '#   #', ' ### '],
+  '7': ['#####', '    #', '   # ', '  #  ', '  #  '],
+  '8': [' ### ', '#   #', ' ### ', '#   #', ' ### '],
+  '9': [' ### ', '#   #', ' ####', '    #', ' ### '],
+  'F': ['#####', '#    ', '#### ', '#    ', '#    '],
+  'C': [' ####', '#    ', '#    ', '#    ', ' ####'],
+  '-': ['    ', '    ', '### ', '    ', '    '],
+  'W': ['#   #', '#   #', '# # #', '## ##', '#   #'],
+  'A': [' ### ', '#   #', '#####', '#   #', '#   #'],
+  'R': ['#### ', '#   #', '#### ', '#  # ', '#   #'],
+  'N': ['#   #', '##  #', '# # #', '#  ##', '#   #'],
+  'I': ['#####', '  #  ', '  #  ', '  #  ', '#####'],
+  'G': [' ####', '#    ', '#  ##', '#   #', ' ####'],
+  '?': [' ### ', '#   #', '  ## ', '     ', '  #  '],
+  ' ': ['   ', '   ', '   ', '   ', '   '],
+};
+
+export function bigText(s) {
+  const rows = ['', '', '', '', ''];
+  [...String(s).toUpperCase()].forEach((ch, i) => {
+    const g = FONT[ch] || FONT['?'];
+    for (let r = 0; r < 5; r++) rows[r] += (i ? ' ' : '') + g[r];
+  });
+  return rows;
 }
 
-// Temperature chart: one column per hour, half-block resolution.
+// Temperature chart: one column per hour; '#' full cell, ':' half cell.
 export function tempChart(values, rows = 6) {
   const nums = values.filter(v => v != null);
-  if (!nums.length) return '';
+  if (!nums.length) return null;
   const lo = Math.min(...nums), hi = Math.max(...nums);
   const span = Math.max(hi - lo, 1);
   const steps = rows * 2;
@@ -119,33 +151,38 @@ export function tempChart(values, rows = 6) {
   const lines = [];
   for (let r = rows - 1; r >= 0; r--) {
     let line = '';
-    for (const lv of levels) {
-      const full = r * 2 + 2, half = r * 2 + 1;
-      line += lv >= full ? '█' : lv >= half ? '▄' : ' ';
-    }
+    for (const lv of levels) line += lv >= r * 2 + 2 ? '#' : lv >= r * 2 + 1 ? ':' : ' ';
     lines.push(line);
   }
   return { lines, lo, hi };
 }
 
-const BARS = ' ▁▂▃▄▅▆▇█';
 export function precipBars(values) {
-  return values.map(v => (v == null || v <= 0 ? '·' : BARS[Math.max(1, Math.round((v / 100) * 8))])).join('');
+  return values.map(v => {
+    if (v == null || v <= 0) return '_';
+    if (v <= 20) return '.';
+    if (v <= 40) return '-';
+    if (v <= 60) return '=';
+    return '#';
+  }).join('');
 }
 
-// Compass rose, highlighting the spoke the wind blows from.
-export function compassHTML(deg) {
-  const grid = [
-    '    N    '.split(''),
-    '  \\ | /  '.split(''),
-    'W - + - E'.split(''),
-    '  / | \\  '.split(''),
-    '    S    '.split(''),
-  ];
+// Compass rose as lines, with the spoke the wind blows from highlighted.
+export function compass(deg) {
+  const grid = ['    N    ', '  \\ | /  ', 'W - + - E', '  / | \\  ', '    S    '];
   const spokes = [[1, 4], [1, 6], [2, 6], [3, 6], [3, 4], [3, 2], [2, 2], [1, 2]];
   let on = null;
   if (deg != null && !isNaN(deg)) on = spokes[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
-  return '<pre class="compass">' + grid.map((row, r) =>
-    row.map((ch, c) => (on && on[0] === r && on[1] === c ? `<span class="on">${esc(ch)}</span>` : esc(ch))).join('')
-  ).join('\n') + '</pre>';
+  return grid.map((row, r) => {
+    if (!on || on[0] !== r) return [seg(row, 'mid')];
+    return [seg(row.slice(0, on[1]), 'mid'), seg(row[on[1]], 'hi'), seg(row.slice(on[1] + 1), 'mid')];
+  });
 }
+
+export const LOGO = [
+  "  .-'''-.  ",
+  " / \\ | / \\ ",
+  "|---(_)---|",
+  " \\=======/ ",
+  "  '-----'  ",
+];

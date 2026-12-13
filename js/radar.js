@@ -3,7 +3,7 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings, saveSettings } from './store.js';
+import { settings } from './store.js';
 import { esc, fmtTime } from './util.js';
 import { getSPCPolygons } from './api.js';
 
@@ -13,13 +13,10 @@ const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
 let map = null;
 let frames = [];
 let frameIdx = OFFSETS.length - 1;
-let playTimer = null;
 let stamp = 0;
 let warnLayer = null;
 let spcLayer = null;
 let marker = null;
-let ctlEl = null;
-let headEl = null;
 let lastCenter = null;
 let lastSPC = 0;
 
@@ -105,25 +102,6 @@ function buildFrames() {
 function showFrame(i) {
   frameIdx = (i + frames.length) % frames.length;
   frames.forEach((f, j) => f.setOpacity(j === frameIdx ? 0.92 : 0));
-  const off = OFFSETS[frameIdx];
-  const lbl = ctlEl?.querySelector('.lbl');
-  if (lbl) lbl.textContent = off ? `-${off} min` : 'Latest';
-}
-
-function play(on) {
-  clearInterval(playTimer);
-  playTimer = null;
-  if (on) {
-    let held = false;
-    playTimer = setInterval(() => {
-      // hold on the latest frame for an extra step each loop
-      if (frameIdx === frames.length - 1 && !held) { held = true; return; }
-      held = false;
-      showFrame(frameIdx + 1);
-    }, 650);
-  }
-  const b = ctlEl?.querySelector('[data-a="play"]');
-  if (b) b.textContent = on ? 'Pause' : 'Play';
 }
 
 async function loadBoundaries() {
@@ -144,30 +122,14 @@ async function loadBoundaries() {
   syncCounties();
 }
 
-function renderControls() {
-  ctlEl.innerHTML = `
-    <button class="btn" data-a="prev" type="button">&lt;</button>
-    <button class="btn" data-a="play" type="button">Play</button>
-    <button class="btn" data-a="next" type="button">&gt;</button>
-    <span class="lbl"></span>
-    <button class="btn" data-a="in" type="button">+</button>
-    <button class="btn" data-a="out" type="button">-</button>
-    <button class="btn" data-a="home" type="button">Center</button>
-    <button class="btn" data-a="tint" type="button">Color: ${settings.radarTint === 'amber' ? 'Amber' : 'Radar'}</button>
-    <button class="btn ${settings.spcOverlay ? 'on' : ''}" data-a="spc" type="button">SPC ${settings.spcOverlay ? 'On' : 'Off'}</button>`;
-  showFrame(frameIdx);
-  play(!!playTimer);
-}
-
-export function initRadar(container, controls, head) {
+export function initRadar(container) {
   if (map) return;
-  ctlEl = controls;
-  headEl = head;
   map = L.map(container, {
     zoomControl: false, minZoom: 3, maxZoom: 12, zoomSnap: 0.5, worldCopyJump: false,
     attributionControl: true, preferCanvas: false,
   });
   map.attributionControl.setPrefix(false);
+  container.addEventListener('pointerdown', e => e.stopPropagation());
   map.attributionControl.addAttribution('Radar: <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM</a>/NWS · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
   map.createPane('radar').style.zIndex = 300;
   map.createPane('spc').style.zIndex = 350;
@@ -176,35 +138,29 @@ export function initRadar(container, controls, head) {
   map.setView([39, -97], 4);
   loadBoundaries().catch(() => {});
   buildFrames();
-  renderControls();
-  controls.addEventListener('click', e => {
-    const a = e.target.closest('[data-a]')?.dataset.a;
-    if (!a) return;
-    if (a === 'prev') { play(false); showFrame(frameIdx - 1); }
-    if (a === 'next') { play(false); showFrame(frameIdx + 1); }
-    if (a === 'play') play(!playTimer);
-    if (a === 'in') map.zoomIn(1);
-    if (a === 'out') map.zoomOut(1);
-    if (a === 'home' && lastCenter) map.setView(lastCenter, 8);
-    if (a === 'tint') {
-      settings.radarTint = settings.radarTint === 'amber' ? 'true' : 'amber';
-      saveSettings();
-      buildFrames();
-      renderControls();
-    }
-    if (a === 'spc') {
-      settings.spcOverlay = !settings.spcOverlay;
-      saveSettings();
-      refreshSPC(true);
-      renderControls();
-    }
-  });
 }
 
 export function applyTint() {
   if (!map) return;
   buildFrames();
-  renderControls();
+}
+
+export function setFrame(i) {
+  if (map) showFrame(i);
+}
+
+export function zoomBy(d) {
+  if (map) map.setZoom(map.getZoom() + d);
+}
+
+export function recenter() {
+  if (map && lastCenter) map.setView(lastCenter, 8);
+}
+
+export function setSPC(on) {
+  if (!map) return;
+  if (!on) { if (spcLayer) { spcLayer.remove(); spcLayer = null; } return; }
+  refreshSPC(true);
 }
 
 export function radarVisible() {
@@ -223,7 +179,6 @@ export function setRadarCenter(lat, lon, label) {
     interactive: false,
     icon: L.divIcon({ className: 'eet-marker', html: '+', iconSize: [22, 22], iconAnchor: [11, 11] }),
   }).addTo(map);
-  if (headEl) headEl.innerHTML = `<span class="mid">Display EET-RDR-N0Q:</span> Base Reflectivity, composite. <span class="dim">${esc(label || '')}</span>`;
 }
 
 export function refreshRadar() {

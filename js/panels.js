@@ -1,255 +1,338 @@
-// Panel renderers. Each returns an HTML string for #panel-text from the app state.
+// Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
+// arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { esc, fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js';
-import { iconHTML, tempChart, precipBars, compassHTML } from './ascii.js';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js';
+import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js';
 import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js';
 import { settings } from './store.js';
 import { CAT_ORDER } from './api.js';
 
-const head = (code, title) => `<div class="form-head">${esc(code)}<br>${esc(title)}</div>`;
+const out = (lines, anchors = {}) => ({ lines, anchors });
+const head = (code, title) => [L(code), L(title), blank()];
 
-function status(state, key, label) {
+function pending(state, key, label, w) {
   const err = state.errors[key];
-  if (err && !state[key]) return `<div class="err">${esc(label)} unavailable: ${esc(err)}. Retrying.</div>`;
-  if (!state[key]) return `<div class="mid">Retrieving ${esc(label.toLowerCase())}...</div>`;
-  return '';
+  if (err && !state[key]) return wrap(`${label} unavailable: ${err}. Retrying.`, w, 'hi');
+  return wrap(`Retrieving ${label.toLowerCase()}...`, w, 'mid');
 }
 
-function needLoc(state) {
-  if (state.loc) return '';
-  return `${head('Form EET-LOC-0:', 'No Location Set')}
-    <div>Open the LOC tab or type <span class="hi">LOC</span> followed by a city or ZIP code.</div>
-    <div class="btns"><button class="btn" data-cmd="LOC GPS" type="button">Use device location</button>
-    <button class="btn" data-cmd="LOC" type="button">Search</button></div>`;
+function needLoc(w) {
+  return out([
+    ...head('Form EET-LOC-0:', 'No Location Set'),
+    ...wrap('Open LOC, or type LOC followed by a city or ZIP code.', w),
+    blank(),
+    ...flow([btn('USE DEVICE LOCATION', 'cmd:LOC GPS'), btn('SEARCH', 'search')], w),
+  ]);
+}
+
+// put two blocks of lines side by side
+function beside(a, b, gap, w) {
+  const aw = Math.max(0, ...a.map(len));
+  if (aw + gap + Math.max(0, ...b.map(len)) > w) return [...a, blank(), ...b];
+  const n = Math.max(a.length, b.length);
+  const res = [];
+  for (let i = 0; i < n; i++) {
+    const left = a[i] || [];
+    res.push([...left, seg(' '.repeat(aw - len(left) + gap)), ...(b[i] || [])]);
+  }
+  return res;
 }
 
 // ---------------------------------------------------------------- NOW
-export function now(state) {
-  if (!state.loc) return needLoc(state);
+export function now(state, w) {
+  if (!state.loc) return needLoc(w);
   const o = state.obs;
-  const pending = status(state, 'obs', 'Observation');
-  if (!o) return head('Report EET-OBS:', 'Current Conditions') + pending;
+  if (!o) return out([...head('Report EET-OBS:', 'Current Conditions'), ...pending(state, 'obs', 'Observation', w)]);
   const p = o.p;
   const isDay = !/\/night\//.test(p.icon || '');
   const feels = p.heatIndex?.value != null ? p.heatIndex : p.windChill?.value != null ? p.windChill : null;
   const gust = speedNum(p.windGust);
-  const wdir = dir16(p.windDirection?.value);
   const calm = p.windSpeed?.value === 0;
-  const wind = calm ? 'Calm' : `${wdir} ${fmtSpeed(p.windSpeed)}`;
+  const wind = calm ? 'Calm' : `${dir16(p.windDirection?.value)} ${fmtSpeed(p.windSpeed)}${gust ? `, gusts ${gust}` : ''}`;
+  const temp = fmtTempC(p.temperature);
+  const ic = icon(p.textDescription, isDay).map(s => [seg(s, 'mid')]);
+  const big = bigText(temp).map(s => [seg(s, 'hi')]);
+  const lines = [...head(`Report EET-OBS-${o.station.id}:`, 'Current Conditions')];
+  lines.push(...beside(ic, big, 2, w));
+  lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
+  lines.push(blank());
+  const LW = 13;
+  const facts = [
+    ...kv('Temperature', temp, LW, 38),
+    ...kv('Feels like', feels ? fmtTempC(feels) : temp, LW, 38),
+    ...kv('Dew point', fmtTempC(p.dewpoint), LW, 38),
+    ...kv('Humidity', fmtPct(p.relativeHumidity), LW, 38),
+    ...kv('Wind', wind, LW, 38),
+    ...kv('Pressure', fmtPressure(p.barometricPressure?.value != null ? p.barometricPressure : p.seaLevelPressure), LW, 38),
+    ...kv('Visibility', fmtDistance(p.visibility), LW, 38),
+  ];
+  lines.push(...beside(facts, compass(calm ? null : p.windDirection?.value), 2, w));
+  lines.push(blank());
+  lines.push(...wrap(`Station ${o.station.id}, ${o.station.name}`, w, 'mid'));
+  lines.push(...wrap(`Observed ${fmtTime(p.timestamp, true)} (${ago(p.timestamp)})`, w, 'dim'));
   const next = state.fc?.periods?.[0];
-  return `${head(`Report EET-OBS-${o.station.id}:`, 'Current Conditions')}
-    <div class="row">
-      ${iconHTML(p.textDescription, isDay)}
-      <div><div class="big">${esc(fmtTempC(p.temperature))}</div><div>${esc(p.textDescription || 'No description')}</div></div>
-    </div>
-    <div class="blank"></div>
-    <div class="row">
-      <div class="kv">
-        <span>Temperature</span><span>${esc(fmtTempC(p.temperature))}</span>
-        <span>Feels like</span><span>${esc(feels ? fmtTempC(feels) : fmtTempC(p.temperature))}</span>
-        <span>Dew point</span><span>${esc(fmtTempC(p.dewpoint))}</span>
-        <span>Humidity</span><span>${esc(fmtPct(p.relativeHumidity))}</span>
-        <span>Wind</span><span>${esc(wind)}${gust ? `, gusts ${gust}` : ''}</span>
-        <span>Pressure</span><span>${esc(fmtPressure(p.barometricPressure?.value != null ? p.barometricPressure : p.seaLevelPressure))}</span>
-        <span>Visibility</span><span>${esc(fmtDistance(p.visibility))}</span>
-      </div>
-      ${compassHTML(calm ? null : p.windDirection?.value)}
-    </div>
-    <div class="blank"></div>
-    <div class="mid">Station ${esc(o.station.id)}, ${esc(o.station.name)}</div>
-    <div class="dim">Observed ${esc(fmtTime(p.timestamp, true))} (${esc(ago(p.timestamp))})</div>
-    ${next ? `<div class="blank"></div><div><span class="mid">${esc(next.name)}:</span> ${esc(next.detailedForecast)}</div>` : ''}
-    ${state.alerts?.length ? `<div class="blank"></div><button class="btn" data-cmd="ALERTS" type="button">${state.alerts.length} active alert${state.alerts.length > 1 ? 's' : ''}</button>` : ''}`;
+  if (next) {
+    lines.push(blank());
+    lines.push(...wrap(`${next.name}: ${fmtWindText(next.detailedForecast)}`, w));
+  }
+  if (state.alerts?.length) {
+    lines.push(blank());
+    lines.push(L(btn(`${state.alerts.length} ACTIVE ALERT${state.alerts.length > 1 ? 'S' : ''}`, 'tab:alerts')));
+  }
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- HOURLY
-export function hourly(state) {
-  if (!state.loc) return needLoc(state);
+export function hourly(state, w) {
+  if (!state.loc) return needLoc(w);
   const h = state.hourly;
-  const hd = head(`Report EET-HRL-${state.meta?.office || ''}:`, 'Hourly Forecast');
-  if (!h) return hd + status(state, 'hourly', 'Hourly forecast');
+  const lines = [...head(`Report EET-HRL-${state.meta?.office || ''}:`, 'Hourly Forecast')];
+  if (!h) return out([...lines, ...pending(state, 'hourly', 'Hourly forecast', w)]);
   const periods = h.periods.filter(p => new Date(p.endTime) > Date.now()).slice(0, 24);
-  if (!periods.length) return hd + '<div class="mid">No hourly periods in forecast.</div>';
+  if (!periods.length) return out([...lines, ...wrap('No hourly periods in forecast.', w, 'mid')]);
   const temps = periods.map(p => (p.temperatureUnit === 'C' ? p.temperature * 9 / 5 + 32 : p.temperature));
-  const pops = periods.map(p => p.probabilityOfPrecipitation?.value ?? 0);
   const ch = tempChart(temps, 6);
-  const axis = periods.map((p, i) => (i % 6 === 0 ? '|' : ' ')).join('');
-  const labels = (() => {
-    let s = '';
-    periods.forEach((p, i) => {
-      if (i % 6 === 0) {
-        const t = fmtHour(p.startTime);
-        s = s.padEnd(i, ' ') + t;
-      }
-    });
-    return s;
-  })();
-  const hiLbl = fmtTempF(ch.hi), loLbl = fmtTempF(ch.lo);
-  const pad = Math.max(hiLbl.length, loLbl.length, 4) + 1;
-  const chart = ch.lines.map((l, i) => (i === 0 ? hiLbl : i === ch.lines.length - 1 ? loLbl : '').padStart(pad - 1) + ' ' + l).join('\n');
-  const popLine = 'Rain'.padStart(pad - 1) + ' ' + precipBars(pops);
-  const rows = periods.map(p => `<tr>
-      <td>${esc(fmtHour(p.startTime))}</td>
-      <td class="hi">${esc(fmtFcTemp(p.temperature, p.temperatureUnit, false))}</td>
-      <td>${esc(p.probabilityOfPrecipitation?.value ?? 0)}%</td>
-      <td class="opt">${esc(p.windDirection || '')} ${esc(fmtWindText(p.windSpeed))}</td>
-      <td class="w">${esc(p.shortForecast)}</td></tr>`).join('');
-  return `${hd}
-    <pre class="chart">${esc(chart)}\n${esc(' '.repeat(pad) + axis)}\n${esc(' '.repeat(pad) + labels)}\n\n${esc(popLine)}</pre>
-    <div class="blank"></div>
-    <table class="t"><tr><th>Time</th><th>Temp</th><th>Rain</th><th class="opt">Wind</th><th>Sky</th></tr>${rows}</table>
-    <div class="blank"></div><div class="dim">Forecast updated ${esc(fmtDayTime(h.updated))}</div>`;
-}
-
-function fmtTempF(f) {
-  return fmtFcTemp(Math.round(f), 'F', false);
+  const hiL = fmtFcTemp(Math.round(ch.hi), 'F'), loL = fmtFcTemp(Math.round(ch.lo), 'F');
+  const pad = Math.max(hiL.length, loL.length, 4) + 1;
+  ch.lines.forEach((l, i) => {
+    const label = (i === 0 ? hiL : i === ch.lines.length - 1 ? loL : '').padStart(pad - 1) + ' ';
+    lines.push([seg(label, 'mid'), seg(l, 'hi')]);
+  });
+  let axis = '', labels = '';
+  periods.forEach((p, i) => {
+    axis += i % 6 === 0 ? '|' : '-';
+    if (i % 6 === 0) labels = labels.padEnd(i) + fmtHour(p.startTime);
+  });
+  lines.push([seg(' '.repeat(pad)), seg(axis, 'line')]);
+  lines.push([seg(' '.repeat(pad)), seg(labels, 'mid')]);
+  lines.push(blank());
+  lines.push([seg('Rain'.padStart(pad - 1) + ' ', 'mid'), seg(precipBars(periods.map(p => p.probabilityOfPrecipitation?.value ?? 0)), 'hi')]);
+  lines.push(...wrap('_ 0%  . 1-20  - 21-40  = 41-60  # 61+', w, 'dim').map(l => [seg(' '.repeat(Math.min(pad, 6))), ...l]));
+  lines.push(blank());
+  const wide = w >= 64;
+  const cols = [
+    { h: 'Time', w: 4 }, { h: 'Temp', w: 4, align: 'r' }, { h: 'Rain', w: 4, align: 'r' },
+    ...(wide ? [{ h: 'Wind', w: 14 }] : []),
+    { h: 'Sky', flex: true, min: 8 },
+  ];
+  const rows = periods.map(p => ({
+    cells: [
+      fmtHour(p.startTime),
+      [[fmtFcTemp(p.temperature, p.temperatureUnit), 'hi']],
+      `${p.probabilityOfPrecipitation?.value ?? 0}%`,
+      ...(wide ? [`${p.windDirection || ''} ${fmtWindText(p.windSpeed)}`] : []),
+      ascii(p.shortForecast),
+    ],
+  }));
+  lines.push(...table(cols, rows, w));
+  lines.push(blank());
+  lines.push(...wrap(`Forecast updated ${fmtDayTime(h.updated)}`, w, 'dim'));
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- 7-DAY
-export function week(state) {
-  if (!state.loc) return needLoc(state);
+export function week(state, w) {
+  if (!state.loc) return needLoc(w);
   const f = state.fc;
-  const hd = head(`Report EET-FCST-${state.meta?.office || ''}:`, 'Seven-Day Forecast');
-  if (!f) return hd + status(state, 'fc', 'Forecast');
-  const items = f.periods.map(p => `
-    <details class="per">
-      <summary><span class="pn ${p.isDaytime ? '' : 'mid'}">${esc(p.name)}</span><span class="pt hi">${esc(fmtFcTemp(p.temperature, p.temperatureUnit, false))}</span><span class="pp">${esc(p.probabilityOfPrecipitation?.value ?? 0)}%</span><span class="ps">${esc(p.shortForecast)}</span></summary>
-      <div class="det">${iconHTML(p.shortForecast, p.isDaytime)}<div class="wrap">${esc(fmtWindTextIn(p.detailedForecast))}</div></div>
-    </details>`).join('');
-  return `${hd}${items}
-    <div class="blank"></div><div class="dim">Forecast updated ${esc(fmtDayTime(f.updated))}. Tap a period for detail.</div>`;
-}
-
-// convert "X to Y mph" and "around N degrees"-style numbers only for wind in metric mode
-function fmtWindTextIn(s) {
-  if (settings.units !== 'metric') return s;
-  return s.replace(/(\d+)( to (\d+))? mph/g, m => fmtWindText(m));
+  const lines = [...head(`Report EET-FCST-${state.meta?.office || ''}:`, 'Seven-Day Forecast')];
+  if (!f) return out([...lines, ...pending(state, 'fc', 'Forecast', w)]);
+  const wide = w >= 56;
+  const cols = wide
+    ? [{ h: 'Period', w: 18 }, { h: 'Temp', w: 4, align: 'r' }, { h: 'Rain', w: 4, align: 'r' }, { h: 'Forecast', flex: true }]
+    : [{ h: 'Period', flex: true }, { h: 'Temp', w: 4, align: 'r' }, { h: 'Rain', w: 4, align: 'r' }];
+  const rows = [];
+  f.periods.forEach((p, i) => {
+    const key = `p${i}`;
+    const open = state.open.has(key);
+    const act = `toggle:${key}`;
+    const name = `${open ? '-' : '+'} ${p.name}`;
+    const nameC = p.isDaytime ? '' : 'mid';
+    const t = [[fmtFcTemp(p.temperature, p.temperatureUnit), 'hi']];
+    const pop = `${p.probabilityOfPrecipitation?.value ?? 0}%`;
+    const sf = ascii(p.shortForecast);
+    rows.push({ a: act, cells: wide ? [[[name, nameC]], t, pop, sf] : [[[name, nameC], ['  ' + sf, 'mid']], t, pop] });
+    if (open) {
+      const inner = w - 4;
+      const ic = icon(p.shortForecast, p.isDaytime).map(s => [seg(s, 'mid')]);
+      const sideBySide = inner >= ICON_W + 24;
+      const text = wrap(fmtWindText(p.detailedForecast), sideBySide ? inner - ICON_W - 2 : inner);
+      rows.push({ span: sideBySide ? beside(ic, text, 2, inner) : [...ic, ...text], a: act });
+      rows.push({ rule: true });
+    }
+  });
+  lines.push(...table(cols, rows, w));
+  lines.push(blank());
+  lines.push(...wrap(`Forecast updated ${fmtDayTime(f.updated)}. Select a period for detail.`, w, 'dim'));
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- ALERTS
-export function alerts(state) {
-  if (!state.loc) return needLoc(state);
-  const hd = head(`Bulletin EET-WWA-${state.meta?.zone || ''}:`, 'Watches, Warnings and Advisories');
-  if (!state.alerts) return hd + status(state, 'alerts', 'Alerts');
-  const checked = state.updated.alerts ? `<div class="dim">Checked ${esc(fmtTime(new Date(state.updated.alerts).toISOString(), true))}. Checks every 60 seconds while this page is open.</div>` : '';
-  if (!state.alerts.length) return `${hd}<div>No active alerts for this location.</div><div class="blank"></div>${checked}`;
-  const items = state.alerts.map(a => `
-    <details ${/Warning$/.test(a.event) ? 'open' : ''}>
-      <summary><span class="${/Warning$/.test(a.event) ? 'hi' : ''}">${esc(a.event)}</span> <span class="dim">until ${esc(fmtDayTime(a.ends || a.expires))}</span></summary>
-      <div class="det">
-        <div>${esc(a.headline || '')}</div>
-        <div class="dim">${esc(a.senderName || '')}. Severity ${esc(a.severity)}, urgency ${esc(a.urgency)}, certainty ${esc(a.certainty)}.</div>
-        <div class="blank"></div>
-        <div class="wrap">${esc(a.description || '')}</div>
-        ${a.instruction ? `<div class="blank"></div><div class="wrap hi">${esc(a.instruction)}</div>` : ''}
-        <div class="blank"></div><div class="dim wrap">Areas: ${esc(a.areaDesc || '')}</div>
-      </div>
-    </details>`).join('');
-  return `${hd}${items}<div class="blank"></div>${checked}`;
+export function alerts(state, w) {
+  if (!state.loc) return needLoc(w);
+  const lines = [...head(`Bulletin EET-WWA-${state.meta?.zone || ''}:`, 'Watches, Warnings and Advisories')];
+  if (!state.alerts) return out([...lines, ...pending(state, 'alerts', 'Alerts', w)]);
+  const checked = state.updated.alerts
+    ? wrap(`Checked ${fmtTime(new Date(state.updated.alerts).toISOString(), true)}. Checks every 60 seconds while this page is open.`, w, 'dim')
+    : [];
+  if (!state.alerts.length) return out([...lines, ...wrap('No active alerts for this location.', w), blank(), ...checked]);
+  for (const a of state.alerts) {
+    const key = `a${a.id}`;
+    const isWarn = /Warning$/.test(a.event || '');
+    const open = state.open.has(key) !== isWarn; // warnings start open
+    const act = `toggle:${key}`;
+    lines.push(...wrap(`${open ? '-' : '+'} ${a.event}`, w, isWarn ? 'hi' : '', act));
+    lines.push(...wrap(`  until ${fmtDayTime(a.ends || a.expires)}`, w, 'dim', act));
+    if (open) {
+      const iw = w - 2;
+      const ind = ls => ls.map(l => [seg('  '), ...l]);
+      lines.push(...ind(wrap(a.headline || '', iw)));
+      lines.push(...ind(wrap(`${a.senderName || ''}. Severity ${a.severity}, urgency ${a.urgency}, certainty ${a.certainty}.`, iw, 'dim')));
+      lines.push(blank());
+      lines.push(...ind(wrap(a.description || '', iw, 'mid')));
+      if (a.instruction) { lines.push(blank()); lines.push(...ind(wrap(a.instruction, iw, 'hi'))); }
+      lines.push(blank());
+      lines.push(...ind(wrap(`Areas: ${a.areaDesc || ''}`, iw, 'dim')));
+    }
+    lines.push(blank());
+  }
+  lines.push(...checked);
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- AFD
-export function afd(state) {
-  if (!state.loc) return needLoc(state);
+export function afd(state, w) {
+  if (!state.loc) return needLoc(w);
   const d = state.afd;
-  const hd = head(`Document AFD-${state.meta?.office || ''}:`, 'Area Forecast Discussion');
-  if (!d) return hd + status(state, 'afd', 'Discussion');
-  const lines = d.text.replace(/\r/g, '').replace(/^\s+/, '').split('\n');
+  const lines = [...head(`Document AFD-${state.meta?.office || ''}:`, 'Area Forecast Discussion')];
+  if (!d) return out([...lines, ...pending(state, 'afd', 'Discussion', w)]);
+  lines.push(...wrap(`Issued ${fmtDayTime(d.issued)}`, w, 'dim'));
+  lines.push(blank());
+  const src = ascii(d.text).replace(/\r/g, '').replace(/^\s+/, '').split('\n');
   const sections = [];
-  const body = lines.map((ln, i) => {
+  const body = [];
+  for (const ln of src) {
     const m = /^\.([A-Z][A-Z0-9 /&-]+?)\.\.\./.exec(ln);
     if (m) {
-      sections.push({ i, name: m[1].replace(/\s*\/.*$/, '').trim() });
-      return `<span id="afd-${i}" class="hi">${esc(ln)}</span>`;
+      sections.push(m[1].replace(/\s*\/.*$/, '').trim());
+      body.push({ anchor: `s${sections.length - 1}` });
+      body.push(...wrap(ln, w, 'hi'));
+    } else if (/^&&\s*$/.test(ln) || /^\$\$/.test(ln)) {
+      body.push([seg(ln, 'dim')]);
+    } else {
+      body.push(...wrap(ln, w));
     }
-    if (/^&&\s*$/.test(ln) || /^\$\$/.test(ln)) return `<span class="dim">${esc(ln)}</span>`;
-    return esc(ln);
-  }).join('\n');
-  const nav = sections.length
-    ? `<div class="btns">${sections.map(s => `<button class="btn" type="button" data-jump="afd-${s.i}">${esc(titleCase(s.name))}</button>`).join('')}</div><div class="blank"></div>`
-    : '';
-  return `${hd}<div class="dim">Issued ${esc(fmtDayTime(d.issued))}</div><div class="blank"></div>${nav}<pre class="wrap">${body}</pre>`;
-}
-
-function titleCase(s) {
-  return s.toLowerCase().replace(/\b\w/g, c => c.toUpperCase()).replace(/\bAnd\b/g, 'and');
+  }
+  if (sections.length) {
+    lines.push(...flow(sections.map((s, i) => btn(s.toUpperCase(), `jump:s${i}`)), w));
+    lines.push(blank());
+  }
+  const anchors = {};
+  for (const b of body) {
+    if (b.anchor) anchors[b.anchor] = lines.length;
+    else lines.push(b);
+  }
+  return out(lines, anchors);
 }
 
 // ---------------------------------------------------------------- SPC
 const CAT_NAME = { TSTM: 'General thunderstorms', MRGL: 'Marginal risk', SLGT: 'Slight risk', ENH: 'Enhanced risk', MDT: 'Moderate risk', HIGH: 'High risk' };
 
-export function spc(state) {
-  if (!state.loc) return needLoc(state);
+export function spc(state, w) {
+  if (!state.loc) return needLoc(w);
   const s = state.spc;
-  const hd = head('Report EET-SPC:', 'Convective Outlook');
-  if (!s) return hd + status(state, 'spc', 'Outlook');
-  const ladder = cat => `<span class="ladder">${CAT_ORDER.map(c => `<span class="${c === cat ? 'at' : ''}">${c}</span>`).join('')}</span>`;
-  const rows = s.days.map(d => `<div>Day ${d.day}  ${ladder(d.cat)}</div>
-      <div class="mid">       ${esc(d.cat ? CAT_NAME[d.cat] : 'No severe thunderstorm areas at this location')}</div><div class="blank"></div>`).join('');
-  const probs = s.probs
-    ? `<div class="kv"><span>Tornado</span><span>${esc(s.probs.tornado || 'Under 2%')}</span><span>Wind</span><span>${esc(s.probs.wind || 'Under 5%')}</span><span>Hail</span><span>${esc(s.probs.hail || 'Under 5%')}</span></div>
-       <div class="dim">Day 1 probability of each hazard within 25 miles of this point.</div>`
-    : '<div class="dim">Hazard probabilities unavailable from the fallback source.</div>';
-  return `${hd}${rows}${probs}<div class="blank"></div>
-    <div class="dim">Storm Prediction Center outlooks via ${esc(s.source)}. Full outlook text at <a href="https://www.spc.noaa.gov/products/outlook/" target="_blank" rel="noopener">spc.noaa.gov</a>.</div>`;
+  const lines = [...head('Report EET-SPC:', 'Convective Outlook')];
+  if (!s) return out([...lines, ...pending(state, 'spc', 'Outlook', w)]);
+  for (const d of s.days) {
+    const ladder = [seg(`Day ${d.day} `)];
+    for (const c of CAT_ORDER) ladder.push(seg(' '), seg(c, c === d.cat ? 'inv' : 'dim'));
+    lines.push(ladder);
+    lines.push(...wrap(`      ${d.cat ? CAT_NAME[d.cat] : 'No severe thunderstorm area at this location'}`, w, 'mid'));
+    lines.push(blank());
+  }
+  if (s.probs) {
+    lines.push(...kv('Tornado', s.probs.tornado || 'Under 2%', 10, w, 'hi'));
+    lines.push(...kv('Wind', s.probs.wind || 'Under 5%', 10, w, 'hi'));
+    lines.push(...kv('Hail', s.probs.hail || 'Under 5%', 10, w, 'hi'));
+    lines.push(...wrap('Day 1 probability of each hazard within 25 miles of this point.', w, 'dim'));
+  } else {
+    lines.push(...wrap('Hazard probabilities unavailable from the fallback source.', w, 'dim'));
+  }
+  lines.push(blank());
+  lines.push(...wrap(`Storm Prediction Center outlooks via ${s.source}.`, w, 'dim'));
+  lines.push(L(btn('SPC.NOAA.GOV', 'link:https://www.spc.noaa.gov/products/outlook/')));
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- LOC
-export function loc(state) {
-  const cur = state.loc
-    ? `<div class="kv"><span>Current</span><span class="hi">${esc(state.loc.name)}</span>
-       <span>Coordinates</span><span>${state.loc.lat.toFixed(4)}, ${state.loc.lon.toFixed(4)}</span>
-       ${state.meta ? `<span>NWS office</span><span>${esc(state.meta.office)}</span><span>Zone</span><span>${esc(state.meta.zone)}</span>` : ''}</div>`
-    : '<div>No location set.</div>';
-  const favs = state.favs.length
-    ? `<table class="t">${state.favs.map((f, i) => `<tr><td class="mid">${i + 1}</td><td class="w">${esc(f.name)}</td>
-        <td><button class="btn" type="button" data-cmd="FAV ${i + 1}">Select</button></td>
-        <td><button class="btn" type="button" data-cmd="FAV DEL ${i + 1}">Delete</button></td></tr>`).join('')}</table>`
-    : '<div class="mid">No saved locations.</div>';
-  const results = state.search
-    ? state.search.error
-      ? `<div class="err">${esc(state.search.error)}</div>`
-      : state.search.busy
-        ? '<div class="mid">Searching...</div>'
-        : state.search.results.length
-          ? `<table class="t">${state.search.results.map((r, i) => `<tr><td class="mid">${i + 1}</td><td class="w">${esc(r.name)} <span class="dim">${esc(r.detail)}</span></td>
-              <td><button class="btn" type="button" data-pick="${i}">Use</button></td></tr>`).join('')}</table>`
-          : '<div class="mid">No matches in the United States.</div>'
-    : '';
-  return `${head('Form EET-LOC-1:', 'Location')}
-    ${cur}
-    <div class="blank"></div>
-    <div class="btns">
-      <button class="btn" type="button" data-cmd="LOC GPS">Use device location</button>
-      ${state.loc ? '<button class="btn" type="button" data-cmd="LOC SAVE">Save to favorites</button>' : ''}
-    </div>
-    <div class="blank"></div>
-    <div class="mid">Search by city or ZIP code</div>
-    <form id="loc-search" class="btns"><input class="field" id="loc-q" type="text" enterkeyhint="search" placeholder="Cedar Park, TX" style="flex:1;font-size:16px" value="${esc(state.search?.q || '')}"><button class="btn" type="submit">Search</button></form>
-    ${results}
-    <div class="blank"></div>
-    <div class="mid">Favorites</div>
-    ${favs}`;
+export function loc(state, w) {
+  const lines = [...head('Form EET-LOC-1:', 'Location')];
+  if (state.loc) {
+    lines.push(...kv('Current', state.loc.name, 13, w, 'hi'));
+    lines.push(...kv('Coordinates', `${state.loc.lat.toFixed(4)}, ${state.loc.lon.toFixed(4)}`, 13, w));
+    if (state.meta) {
+      lines.push(...kv('NWS office', state.meta.office, 13, w));
+      lines.push(...kv('Zone', state.meta.zone, 13, w));
+    }
+  } else {
+    lines.push(...wrap('No location set.', w));
+  }
+  lines.push(blank());
+  lines.push(...flow([
+    btn('USE DEVICE LOCATION', 'cmd:LOC GPS'),
+    btn('SEARCH', 'search'),
+    ...(state.loc ? [btn('SAVE TO FAVORITES', 'cmd:LOC SAVE')] : []),
+  ], w));
+  lines.push(...wrap('Search: type LOC followed by a city or ZIP code.', w, 'dim'));
+  if (state.search) {
+    lines.push(blank());
+    lines.push(...wrap(`Results for "${state.search.q}"`, w, 'mid'));
+    if (state.search.error) lines.push(...wrap(state.search.error, w, 'hi'));
+    else if (state.search.busy) lines.push(...wrap('Searching...', w, 'mid'));
+    else if (!state.search.results.length) lines.push(...wrap('No matches in the United States.', w, 'mid'));
+    else {
+      lines.push(...table(
+        [{ h: '#', w: 1 }, { h: 'Place', flex: true }, { h: '', w: 7 }],
+        state.search.results.map((r, i) => ({
+          cells: [String(i + 1), [[r.name, 'hi'], [r.detail, 'dim']], [['[ USE ]', 'btn']]],
+          a: `pick:${i}`,
+        })),
+        w, { header: false }
+      ));
+    }
+  }
+  lines.push(blank());
+  lines.push(L(seg('Favorites', 'mid')));
+  if (!state.favs.length) lines.push(...wrap('No saved locations.', w, 'dim'));
+  else {
+    state.favs.forEach((f, i) => {
+      lines.push(...wrap(`${i + 1}  ${f.name}`, w));
+      lines.push([seg('   '), btn('SELECT', `cmd:FAV ${i + 1}`), seg(' '), btn('DELETE', `cmd:FAV DEL ${i + 1}`)]);
+    });
+  }
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- SYS
-export function sys() {
-  const t = (k, v, label) => `<button class="btn ${settings[k] === v ? 'on' : ''}" type="button" data-set="${k}=${v}">${label}</button>`;
-  return `${head('Form EET-SYS-1:', 'Terminal Settings')}
-    <div class="mid">Units</div><div class="btns">${t('units', 'us', 'US')}${t('units', 'metric', 'Metric')}</div>
-    <div class="mid">CRT effects</div><div class="btns">${t('crt', true, 'On')}${t('crt', false, 'Off')}</div>
-    <div class="mid">Sound</div><div class="btns">${t('sound', true, 'On')}${t('sound', false, 'Off')}
-      <button class="btn" type="button" data-cmd="TEST ALARM">Test warning alarm</button></div>
-    <div class="mid">Radar color</div><div class="btns">${t('radarTint', 'amber', 'Amber')}${t('radarTint', 'true', 'Radar colors')}</div>
-    <div class="blank"></div>
-    <div class="dim wrap">Warnings sound an alarm and take over the screen while this page is open. On iPhone, sound needs one tap on the page first, and the ring/silent switch mutes it.
-
-Data: National Weather Service (api.weather.gov), Storm Prediction Center, Iowa Environmental Mesonet radar, Open-Meteo geocoding. Not an official warning source; keep a weather radio or phone alerts on.
-
-Fan project, not affiliated with Valve. Source on <a href="https://github.com/oilasse/eet" target="_blank" rel="noopener">GitHub</a>.</div>`;
+export function sys(state, w) {
+  const t = (k, v, label) => btn(label, `set:${k}=${v}`, settings[k] === v);
+  const lines = [...head('Form EET-SYS-1:', 'Terminal Settings')];
+  const row = (label, items) => { lines.push(L(seg(label, 'mid'))); lines.push(...flow(items, w)); lines.push(blank()); };
+  row('Units', [t('units', 'us', 'US'), t('units', 'metric', 'METRIC')]);
+  row('CRT effects', [t('crt', true, 'ON'), t('crt', false, 'OFF')]);
+  row('Sound', [t('sound', true, 'ON'), t('sound', false, 'OFF'), btn('TEST ALARM', 'cmd:TEST ALARM')]);
+  row('Radar display', [t('radarMode', 'ascii', 'ASCII'), t('radarMode', 'standard', 'STANDARD')]);
+  row('Standard radar color', [t('radarTint', 'amber', 'AMBER'), t('radarTint', 'true', 'RADAR COLORS')]);
+  lines.push(...wrap('Warnings sound an alarm and take over the screen while this page is open. On iPhone, sound needs one tap on the page first, and the ring/silent switch mutes it.', w, 'dim'));
+  lines.push(blank());
+  lines.push(...wrap('Data: National Weather Service (api.weather.gov), Storm Prediction Center, Iowa Environmental Mesonet radar, Open-Meteo geocoding. Not an official warning source; keep a weather radio or phone alerts on.', w, 'dim'));
+  lines.push(blank());
+  lines.push(...wrap('Fan project, not affiliated with Valve.', w, 'dim'));
+  lines.push(L(btn('SOURCE ON GITHUB', 'link:https://github.com/oilasse/eet')));
+  return out(lines);
 }
 
-export function help() {
+export function help(state, w) {
   const cmds = [
     ['NOW', 'Current conditions'],
     ['HOURLY', 'Hourly forecast'],
@@ -266,33 +349,34 @@ export function help() {
     ['UNITS US|METRIC', 'Set units'],
     ['CRT ON|OFF', 'Screen effects'],
     ['SOUND ON|OFF', 'Sound'],
+    ['RADAR ASCII|STANDARD', 'Radar display'],
     ['TEST ALARM', 'Play the warning alarm'],
     ['REFRESH', 'Reload all data now'],
     ['CLEAR', 'Clear the command log'],
   ];
-  return `${head('Document EET-HELP:', 'Commands')}
-    <table class="t">${cmds.map(([c, d]) => `<tr><td class="hi">${esc(c)}</td><td class="w">${esc(d)}</td></tr>`).join('')}</table>`;
+  const lines = [...head('Document EET-HELP:', 'Commands')];
+  lines.push(...table([{ h: 'Command', w: Math.min(20, Math.floor(w * 0.45)) }, { h: 'Action', flex: true }],
+    cmds.map(([c, d]) => ({ cells: [[[c, 'hi']], d] })), w));
+  lines.push(blank());
+  lines.push(...wrap('PgUp/PgDn, mouse wheel or drag to scroll. Up/Down recall earlier commands.', w, 'dim'));
+  return out(lines);
 }
 
 // ---------------------------------------------------------------- side column
 export function side(state) {
-  if (!state.loc) return '<span class="sh">No location</span>';
-  const L = [];
-  L.push(`<span class="sh">${esc(state.loc.name)}</span>`);
-  if (state.meta) L.push(`Office ${esc(state.meta.office)}`, `Zone ${esc(state.meta.zone)}`);
-  if (state.obs) L.push(`Station ${esc(state.obs.station.id)}`);
-  L.push('');
-  L.push(`Alerts ${state.alerts ? state.alerts.length : '--'}`);
-  for (const a of (state.alerts || []).slice(0, 4)) L.push(`<span class="sh">${esc(a.event)}</span>`);
+  if (!state.loc) return [[seg('No location', 'mid')]];
+  const ls = [];
+  const add = (t, c = 'dim') => ls.push([seg(ascii(t), c)]);
+  add(state.loc.name, 'mid');
+  if (state.meta) { add(`Office ${state.meta.office}`); add(`Zone ${state.meta.zone}`); }
+  if (state.obs) add(`Station ${state.obs.station.id}`);
+  add('');
+  add(`Alerts ${state.alerts ? state.alerts.length : '--'}`);
+  for (const a of (state.alerts || []).slice(0, 4)) add(a.event, /Warning$/.test(a.event) ? 'hi' : 'mid');
   const d1 = state.spc?.days?.[0];
-  L.push(`SPC day 1 ${d1 ? d1.cat || 'none' : '--'}`);
-  L.push('');
-  for (const p of (state.fc?.periods || []).slice(0, 8)) {
-    L.push(`${esc(p.name)} ${esc(fmtFcTemp(p.temperature, p.temperatureUnit, false))}`);
-  }
-  if (state.updated.obs) {
-    L.push('');
-    L.push(`Updated ${esc(fmtTime(new Date(state.updated.obs).toISOString()))}`);
-  }
-  return L.join('\n');
+  add(`SPC day 1 ${d1 ? d1.cat || 'none' : '--'}`);
+  add('');
+  for (const p of (state.fc?.periods || []).slice(0, 10)) add(`${p.name} ${fmtFcTemp(p.temperature, p.temperatureUnit)}`);
+  if (state.updated.obs) { add(''); add(`Updated ${fmtTime(new Date(state.updated.obs).toISOString())}`); }
+  return ls;
 }
