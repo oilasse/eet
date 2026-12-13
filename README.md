@@ -67,6 +67,14 @@ Then open `http://localhost:8000`. Device location needs `localhost` or HTTPS.
 
 This repo deploys to GitHub Pages straight from `main` (Settings → Pages → Deploy from a branch → `main` / root).
 
+## Updating
+
+Every CSS and JS reference carries a `?v=` tag so browsers pick up new files right after a deploy. Before committing changes, run:
+
+```sh
+tools/bump-version.sh
+```
+
 ## Layout
 
 ```

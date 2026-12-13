@@ -1,12 +1,12 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js';
-import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js';
-import { settings } from './store.js';
-import { CAT_ORDER } from './api.js';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js?v=2026121301';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=2026121301';
+import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=2026121301';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=2026121301';
+import { settings } from './store.js?v=2026121301';
+import { CAT_ORDER } from './api.js?v=2026121301';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];

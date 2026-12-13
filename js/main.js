@@ -1,14 +1,14 @@
-import { $, setTimeZone, clockNow } from './util.js';
-import { load, save, settings, saveSettings } from './store.js';
-import * as api from './api.js';
-import * as P from './panels.js';
-import * as audio from './audio.js';
-import { pressureNum, fmtTempC } from './units.js';
-import { Grid, Screen } from './grid.js';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js';
-import { bigText, LOGO } from './ascii.js';
-import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js';
-import * as std from './radar.js';
+import { $, setTimeZone, clockNow } from './util.js?v=2026121301';
+import { load, save, settings, saveSettings } from './store.js?v=2026121301';
+import * as api from './api.js?v=2026121301';
+import * as P from './panels.js?v=2026121301';
+import * as audio from './audio.js?v=2026121301';
+import { pressureNum, fmtTempC } from './units.js?v=2026121301';
+import { Grid, Screen } from './grid.js?v=2026121301';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=2026121301';
+import { bigText, LOGO } from './ascii.js?v=2026121301';
+import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=2026121301';
+import * as std from './radar.js?v=2026121301';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
