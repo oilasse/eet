@@ -1,0 +1,223 @@
+// Data sources. Everything here is called directly from the browser, so every source
+// must allow cross-origin requests and need no key.
+//   api.weather.gov            NWS: points, forecasts, observations, alerts, text products
+//   mapservices.weather.noaa.gov  NWS GIS: SPC convective outlooks (current issuance only)
+//   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
+//   geocoding-api.open-meteo.com  place and ZIP search
+
+import { sleep } from './util.js';
+
+const NWS = 'https://api.weather.gov';
+const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
+const IEM = 'https://mesonet.agron.iastate.edu';
+const GEOCODE = 'https://geocoding-api.open-meteo.com/v1/search';
+
+export class HttpError extends Error {
+  constructor(status, url) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.url = url;
+  }
+}
+
+async function getJSON(url, { retries = 1 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const r = await fetch(url);
+      if (!r.ok) throw new HttpError(r.status, url);
+      return await r.json();
+    } catch (e) {
+      const permanent = e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429;
+      if (permanent || attempt >= retries) throw e;
+      await sleep(1500 * (attempt + 1));
+    }
+  }
+}
+
+const r4 = n => Number(n.toFixed(4));
+
+// ---------- NWS ----------
+
+export async function getPoint(lat, lon) {
+  const j = await getJSON(`${NWS}/points/${r4(lat)},${r4(lon)}`);
+  const p = j.properties;
+  const rel = p.relativeLocation?.properties || {};
+  return {
+    office: p.gridId || p.cwa,
+    gridX: p.gridX,
+    gridY: p.gridY,
+    forecastUrl: p.forecast,
+    hourlyUrl: p.forecastHourly,
+    stationsUrl: p.observationStations,
+    city: rel.city || '',
+    state: rel.state || '',
+    timeZone: p.timeZone,
+    radar: p.radarStation || '',
+    zone: (p.forecastZone || '').split('/').pop(),
+    county: (p.county || '').split('/').pop(),
+  };
+}
+
+export async function getStations(url) {
+  const j = await getJSON(url);
+  return (j.features || []).slice(0, 5).map(f => ({
+    id: f.properties.stationIdentifier,
+    name: f.properties.name,
+  }));
+}
+
+// Latest observation from the nearest station that has a recent temperature.
+export async function getObservation(stations) {
+  let fallback = null;
+  for (const st of stations.slice(0, 4)) {
+    try {
+      const j = await getJSON(`${NWS}/stations/${st.id}/observations/latest`, { retries: 0 });
+      const p = j.properties;
+      const age = Date.now() - new Date(p.timestamp).getTime();
+      const ok = p.temperature?.value != null && age < 2 * 3600e3;
+      const obs = { station: st, p };
+      if (ok) return obs;
+      if (!fallback) fallback = obs;
+    } catch { /* try the next station */ }
+  }
+  if (fallback) return fallback;
+  throw new Error('No station reporting');
+}
+
+export async function getForecast(url) {
+  const j = await getJSON(url, { retries: 2 });
+  return { updated: j.properties.updateTime || j.properties.updated, periods: j.properties.periods || [] };
+}
+
+export async function getAlertsPoint(lat, lon) {
+  const j = await getJSON(`${NWS}/alerts/active?point=${r4(lat)},${r4(lon)}`);
+  return (j.features || []).map(f => ({ ...f.properties, geometry: f.geometry }));
+}
+
+export async function getAlertsArea(state) {
+  const j = await getJSON(`${NWS}/alerts/active?area=${encodeURIComponent(state)}`);
+  return (j.features || []).filter(f => f.geometry).map(f => ({ ...f.properties, geometry: f.geometry }));
+}
+
+export async function getAFD(office) {
+  const list = await getJSON(`${NWS}/products/types/AFD/locations/${office}`);
+  const first = (list['@graph'] || [])[0];
+  if (!first) throw new Error('No discussion on file');
+  const prod = await getJSON(`${NWS}/products/${first.id}`);
+  return { id: first.id, issued: prod.issuanceTime || first.issuanceTime, office: prod.issuingOffice || office, text: prod.productText || '' };
+}
+
+// ---------- SPC outlooks ----------
+
+const CAT_RANK = { TSTM: 1, MRGL: 2, SLGT: 3, ENH: 4, MDT: 5, HIGH: 6 };
+export const CAT_ORDER = ['TSTM', 'MRGL', 'SLGT', 'ENH', 'MDT', 'HIGH'];
+
+let layerIds = null;
+async function spcLayers() {
+  if (layerIds) return layerIds;
+  const j = await getJSON(`${SPC_GIS}/layers?f=json`);
+  layerIds = {};
+  for (const l of j.layers || []) layerIds[l.name.trim().toLowerCase()] = l.id;
+  return layerIds;
+}
+
+async function spcQuery(layerName, lat, lon) {
+  const ids = await spcLayers();
+  const id = ids[layerName.toLowerCase()];
+  if (id == null) return null;
+  const q = new URLSearchParams({
+    geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects', outFields: 'dn,label,label2,valid,expire,issue',
+    returnGeometry: 'false', f: 'json',
+  });
+  const j = await getJSON(`${SPC_GIS}/${id}/query?${q}`);
+  if (j.error) throw new Error(j.error.message || 'SPC query failed');
+  const feats = (j.features || []).map(f => f.attributes);
+  feats.sort((a, b) => (b.dn || 0) - (a.dn || 0));
+  return feats[0] || { label: null };
+}
+
+export async function getSPC(lat, lon) {
+  try {
+    const [d1, d2, d3, tor, wind, hail] = await Promise.all([
+      spcQuery('Day 1 Categorical Outlook', lat, lon),
+      spcQuery('Day 2 Categorical Outlook', lat, lon),
+      spcQuery('Day 3 Categorical Outlook', lat, lon),
+      spcQuery('Day 1 Probabilistic Tornado Outlook', lat, lon),
+      spcQuery('Day 1 Probabilistic Wind Outlook', lat, lon),
+      spcQuery('Day 1 Probabilistic Hail Outlook', lat, lon),
+    ]);
+    const cat = a => (a && a.label && CAT_RANK[a.label.toUpperCase()] ? a.label.toUpperCase() : null);
+    return {
+      source: 'NWS/SPC',
+      days: [
+        { day: 1, cat: cat(d1), label2: d1?.label2 || '', valid: d1?.valid, expire: d1?.expire },
+        { day: 2, cat: cat(d2), label2: d2?.label2 || '' },
+        { day: 3, cat: cat(d3), label2: d3?.label2 || '' },
+      ],
+      probs: { tornado: probText(tor), wind: probText(wind), hail: probText(hail) },
+    };
+  } catch (e) {
+    return getSPCFromIEM(lat, lon);
+  }
+}
+
+function probText(a) {
+  if (!a || !a.label) return null;
+  const l = String(a.label);
+  if (/^0?\.\d+$/.test(l)) return `${Math.round(parseFloat(l) * 100)}%`;
+  return l.toUpperCase().replace('SIGN', 'SIG');
+}
+
+// Fallback: IEM's archive of outlook polygons. It returns the last outlook of each risk
+// level at the point, so the current one is taken as the newest product still in effect.
+async function getSPCFromIEM(lat, lon) {
+  const now = Date.now();
+  const days = [];
+  for (const day of [1, 2, 3]) {
+    const j = await getJSON(`${IEM}/json/spcoutlook.py?lat=${r4(lat)}&lon=${r4(lon)}&last=1&day=${day}&cat=categorical`);
+    const live = (j.outlooks || []).filter(o => new Date(o.utc_expire).getTime() > now);
+    let cat = null;
+    if (live.length) {
+      const newest = Math.max(...live.map(o => new Date(o.utc_product_issue).getTime()));
+      const cur = live.filter(o => new Date(o.utc_product_issue).getTime() === newest);
+      cur.sort((a, b) => (CAT_RANK[b.threshold] || 0) - (CAT_RANK[a.threshold] || 0));
+      cat = cur[0]?.threshold || null;
+    }
+    days.push({ day, cat, label2: '' });
+  }
+  return { source: 'IEM', days, probs: null };
+}
+
+// Current categorical outlook polygons for the map overlay.
+export async function getSPCPolygons() {
+  const ids = await spcLayers();
+  const id = ids['day 1 categorical outlook'];
+  if (id == null) return null;
+  const q = new URLSearchParams({ where: '1=1', outFields: 'dn,label,label2', returnGeometry: 'true', outSR: '4326', f: 'geojson' });
+  return getJSON(`${SPC_GIS}/${id}/query?${q}`);
+}
+
+// ---------- geocoding ----------
+
+export async function geocode(query) {
+  const q = new URLSearchParams({ name: query.trim(), count: '8', language: 'en', countryCode: 'US', format: 'json' });
+  const j = await getJSON(`${GEOCODE}?${q}`);
+  return (j.results || []).map(r => ({
+    name: [r.name, r.admin1].filter(Boolean).join(', '),
+    detail: [r.admin2, r.postcodes?.[0]].filter(Boolean).join('  '),
+    lat: r.latitude,
+    lon: r.longitude,
+  }));
+}
+
+export function deviceLocation() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Location not supported by this browser'));
+    navigator.geolocation.getCurrentPosition(
+      p => resolve({ lat: p.coords.latitude, lon: p.coords.longitude }),
+      e => reject(new Error(e.code === 1 ? 'Location permission denied' : 'Location unavailable')),
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 }
+    );
+  });
+}

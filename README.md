@@ -1,0 +1,87 @@
+# Exterior Environment Terminal
+
+Live US weather from the National Weather Service, displayed in the style of the amber terminals from Portal.
+
+It's a static site with no build step, no backend and no API keys. Everything runs in the browser.
+
+## Features
+
+- **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
+- **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
+- **7-Day:** NWS period forecast; tap a period for the full text
+- **Radar:** NEXRAD composite loop over the last 30 minutes. Shows warning polygons and SPC outlook outlines, and offers amber or standard radar colors
+- **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime.
+- **Discussion:** your local office's Area Forecast Discussion, with section jumps
+- **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
+- **Loc:** device location or city/ZIP search, plus saved favorites
+- Command line, CRT effects, synthesized terminal sounds, US or metric units
+
+## Commands
+
+| Command | Action |
+|---|---|
+| `NOW`, `HOURLY`, `FORECAST`, `RADAR`, `ALERTS`, `AFD`, `SPC` | Open a panel |
+| `LOC <city or ZIP>` | Search for a location |
+| `LOC GPS` | Use device location |
+| `LOC SAVE [name]` | Save the current location |
+| `FAV <n>` / `FAV DEL <n>` | Switch to / delete a favorite |
+| `UNITS US` / `UNITS METRIC` | Units |
+| `CRT ON` / `CRT OFF` | Screen effects |
+| `SOUND ON` / `SOUND OFF` | Sound |
+| `TEST ALARM` | Play the warning alarm |
+| `REFRESH` | Reload all data |
+| `HELP` | Command list |
+
+On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands.
+
+## Limits
+
+- **Not an official warning source.** Alerts only work while the page is open in a tab. Keep Wireless Emergency Alerts or a NOAA Weather Radio on.
+- Browsers block sound until you tap or press a key on the page. On iPhone, the ring/silent switch also mutes it.
+- US coverage only, since the NWS API covers the US and its territories.
+- Radar frames are 5 minutes apart and are labeled by age, not by exact scan time.
+
+## Data sources
+
+| Source | Used for |
+|---|---|
+| [NWS API](https://www.weather.gov/documentation/services-web-api) (`api.weather.gov`) | Point metadata, observations, forecasts, alerts, forecast discussions |
+| [NWS GIS](https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer) | SPC convective outlooks |
+| [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | NEXRAD composite radar tiles; SPC outlook fallback |
+| [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) | City and ZIP search |
+
+## Running locally
+
+Any static file server works:
+
+```sh
+python3 -m http.server 8000
+```
+
+Then open `http://localhost:8000`. Device location needs `localhost` or HTTPS.
+
+## Deploying
+
+This repo deploys to GitHub Pages straight from `main` (Settings → Pages → Deploy from a branch → `main` / root).
+
+## Layout
+
+```
+index.html
+css/eet.css        styling, CRT effects, phone layout
+js/main.js         state, refresh schedule, commands, warning takeover
+js/api.js          data sources
+js/panels.js       panel rendering
+js/radar.js        Leaflet radar map and amber recoloring
+js/ascii.js        ASCII icons, charts, compass
+js/audio.js        Web Audio keyclicks, chime, alarm
+js/units.js        unit conversion
+data/us-10m.json   US state/county boundaries (us-atlas)
+vendor/            Leaflet, topojson-client, DejaVu Sans Mono (subset)
+```
+
+## License
+
+MIT for this project's code. Third-party components keep their own licenses. See [NOTICE.md](NOTICE.md).
+
+This is a fan project, not affiliated with or endorsed by Valve. It contains no Valve assets.

@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2a1906">
+<meta name="description" content="Exterior Environment Terminal: live US weather from the National Weather Service in an amber terminal.">
+<title>Exterior Environment Terminal</title>
+<link rel="icon" href="assets/mark.svg" type="image/svg+xml">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/eet.css">
+</head>
+<body class="crt">
+<div id="screen">
+  <div id="frame">
+    <header id="top">
+      <div id="title">
+        <div class="t1">Exterior Environment Terminal</div>
+        <div class="t2 mid" id="loc-line">No location set</div>
+      </div>
+      <div id="widgets" aria-hidden="true">
+        <div class="wbox" id="w-matrix"><canvas width="240" height="120"></canvas></div>
+        <div class="wbox" id="w-nums"><div id="n1">--</div><div id="n2">--</div><div id="n3">--</div></div>
+        <div class="wbox" id="w-logo"><img src="assets/mark.svg" alt=""></div>
+      </div>
+    </header>
+    <nav id="tabs" aria-label="Panels"></nav>
+    <main id="body">
+      <section id="panel" aria-live="polite">
+        <div id="panel-text"></div>
+        <div id="map-wrap" hidden>
+          <div id="map-head"></div>
+          <div id="map"></div>
+          <div id="map-ctl"></div>
+        </div>
+      </section>
+      <aside id="side"></aside>
+    </main>
+    <footer id="console">
+      <div id="log" aria-live="polite"></div>
+      <form id="cmdform" autocomplete="off">
+        <span class="prompt">&gt;</span>
+        <span id="cmdbox">
+          <input id="cmd" type="text" enterkeyhint="go" autocapitalize="characters" autocorrect="off" spellcheck="false" aria-label="Command">
+          <span id="cursor" aria-hidden="true">_</span>
+        </span>
+      </form>
+    </footer>
+  </div>
+</div>
+<div id="takeover" hidden role="alertdialog" aria-modal="true" aria-labelledby="to-event">
+  <div id="to-frame">
+    <div id="to-head">Warning</div>
+    <div id="to-body"></div>
+    <button id="to-ack" type="button">Acknowledge</button>
+  </div>
+</div>
+<div id="fx-scan" aria-hidden="true"></div>
+<div id="fx-vignette" aria-hidden="true"></div>
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="vendor/topojson-client.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
