@@ -5,7 +5,7 @@
 //   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
 //   geocoding-api.open-meteo.com  place and ZIP search
 
-import { sleep } from './util.js?v=202612131335';
+import { sleep } from './util.js?v=202612131410';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -243,6 +243,43 @@ export async function getSPCPolygons() {
   if (id == null) return null;
   const q = new URLSearchParams({ where: '1=1', outFields: 'dn,label,label2', returnGeometry: 'true', outSR: '4326', f: 'geojson' });
   return getJSON(`${SPC_GIS}/${id}/query?${q}`);
+}
+
+// ---------- Open-Meteo model data ----------
+
+const OM = 'https://api.open-meteo.com/v1/forecast';
+const OM_ENS = 'https://ensemble-api.open-meteo.com/v1/ensemble';
+export const MODEL_IDS = { gfs: 'gfs_seamless', ecmwf: 'ecmwf_ifs025', rrfs: 'ncep_rrfs_seamless' };
+export const ENS_IDS = { gefs: 'ncep_gefs025', ecmwf: 'ecmwf_ifs025_ensemble' };
+export const SND_LEVELS = [1000, 975, 950, 925, 900, 875, 850, 825, 800, 775, 750, 700, 650, 600, 550, 500, 450, 400, 350, 300, 250, 200];
+
+function omUrl(base, lat, lon, extra) {
+  const q = new URLSearchParams({
+    latitude: r4(lat), longitude: r4(lon), timeformat: 'unixtime', timezone: 'GMT', ...extra,
+  });
+  return `${base}?${q}`;
+}
+
+// 2 m temperature (C) and precipitation (mm) for one deterministic model.
+export async function getModelSeries(key, lat, lon) {
+  const j = await getJSON(omUrl(OM, lat, lon, { hourly: 'temperature_2m,precipitation', models: MODEL_IDS[key], forecast_days: '7' }));
+  return { time: j.hourly.time.map(t => t * 1000), temp: j.hourly.temperature_2m, precip: j.hourly.precipitation };
+}
+
+// All ensemble members: arrays of series for temperature (C) and precipitation (mm).
+export async function getEnsemble(key, lat, lon) {
+  const j = await getJSON(omUrl(OM_ENS, lat, lon, { hourly: 'temperature_2m,precipitation', models: ENS_IDS[key], forecast_days: '7' }));
+  const h = j.hourly;
+  const pick = name => Object.keys(h).filter(k => k === name || k.startsWith(`${name}_member`)).map(k => h[k]);
+  return { time: h.time.map(t => t * 1000), temp: pick('temperature_2m'), precip: pick('precipitation') };
+}
+
+// Vertical profile data for a sounding.
+export async function getSounding(key, lat, lon) {
+  const vars = ['temperature_2m', 'dew_point_2m', 'surface_pressure', 'wind_speed_10m', 'wind_direction_10m'];
+  for (const L of SND_LEVELS) for (const v of ['temperature', 'dew_point', 'geopotential_height', 'wind_speed', 'wind_direction']) vars.push(`${v}_${L}hPa`);
+  const j = await getJSON(omUrl(OM, lat, lon, { hourly: vars.join(','), models: MODEL_IDS[key], forecast_days: key === 'rrfs' ? '3' : '5' }));
+  return { model: key, elevation: j.elevation, time: j.hourly.time.map(t => t * 1000), h: j.hourly };
 }
 
 // ---------- geocoding ----------

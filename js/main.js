@@ -1,14 +1,15 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131335';
-import { load, save, settings, saveSettings } from './store.js?v=202612131335';
-import * as api from './api.js?v=202612131335';
-import * as P from './panels.js?v=202612131335';
-import * as audio from './audio.js?v=202612131335';
-import { pressureNum, fmtTempC } from './units.js?v=202612131335';
-import { Grid, Screen } from './grid.js?v=202612131335';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131335';
-import { bigText, LOGO } from './ascii.js?v=202612131335';
-import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612131335';
-import * as std from './radar.js?v=202612131335';
+import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131410';
+import { load, save, settings, saveSettings } from './store.js?v=202612131410';
+import * as api from './api.js?v=202612131410';
+import * as P from './panels.js?v=202612131410';
+import * as audio from './audio.js?v=202612131410';
+import { pressureNum, fmtTempC } from './units.js?v=202612131410';
+import { Grid, Screen } from './grid.js?v=202612131410';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131410';
+import { bigText, LOGO } from './ascii.js?v=202612131410';
+import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612131410';
+import * as std from './radar.js?v=202612131410';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612131410';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -18,7 +19,9 @@ const state = {
   favs: load('favs', []),
   meta: null, stations: null,
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
-  grid: null, storm: null, favAlerts: null,
+  grid: null, storm: null, favAlerts: null, outlook: null,
+  mcompare: null, mens: {}, msnd: {},
+  models: Object.assign({ view: 'compare', ens: 'gefs', snd: 'gfs' }, load('models', {}), { hourOff: 0 }),
   errors: {}, updated: {}, ok: {},
   panel: 'now',
   search: null,
@@ -35,10 +38,10 @@ let takeoverAlerts = [];
 let flash = false;
 
 const TABS = [
-  ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'],
+  ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'DISCUSSION', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, favAlerts: 120e3, grid: 1800e3, areaAlerts: 60e3, radar: 300e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts'];
 
 const screenEl = $('#screen');
@@ -46,6 +49,11 @@ const screen = new Screen(screenEl, $('#rules'));
 const cmdEl = $('#cmd');
 const mapEl = $('#map');
 const radar = new AsciiRadar(() => { radarVersion++; if (state.panel === 'radar') draw(); });
+const nowcast = new Nowcast(radar);
+radar.nowcast = nowcast;
+radar.leads = LEAD_MINUTES;
+const frameCount = () => OFFSETS.length + (settings.radarMode === 'standard' ? 0 : LEAD_MINUTES.length);
+let lastHeavyLog = 0;
 let radarVersion = 0;
 
 // ------------------------------------------------------------------ log
@@ -134,7 +142,7 @@ let panelCache = { key: null, out: null };
 function panelOut(w) {
   const key = `${state.panel}|${w}|${version}|${settings.units}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, hourly: P.hourly, week: P.week, meteo: P.meteo, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
+    const fn = { now: P.now, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -267,10 +275,12 @@ function drawRadar(G) {
   const ascii_ = settings.radarMode !== 'standard';
   const header = [seg('Display EET-RDR-N0Q: '), seg('Base Reflectivity', 'mid')];
   G.line(b.r0, b.c0, header, w);
-  const off = OFFSETS[frame];
+  if (frame >= frameCount()) frame = OFFSETS.length - 1;
+  const lead = frame >= OFFSETS.length ? LEAD_MINUTES[frame - OFFSETS.length] : 0;
+  const off = OFFSETS[Math.min(frame, OFFSETS.length - 1)];
   const ctl = flow([
     btn('<', 'r:prev'), btn(playing ? 'PAUSE' : 'PLAY', 'r:play'), btn('>', 'r:next'),
-    seg(off ? ` -${off} MIN ` : ' LATEST ', 'hi'),
+    lead ? seg(` +${lead} MIN FORECAST `, 'inv') : seg(off ? ` -${off} MIN ` : ' LATEST ', 'hi'),
     btn('+', 'r:in'), btn('-', 'r:out'), btn('CENTER', 'r:center'),
     btn(ascii_ ? 'STANDARD' : 'ASCII', 'r:mode'),
   ], w);
@@ -302,6 +312,10 @@ function drawRadar(G) {
     if (radarCache.key !== key) radarCache = { key, res: radar.render(w, mh) };
     const res = radarCache.res;
     res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
+    if (res.projection) {
+      const msg = res.projection === 'zoom' ? 'Zoom in to see the projection.' : 'Projecting radar forward...';
+      wrap(msg, w - 4, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0 + 2, ln, w - 4));
+    }
     if (res.blocked) {
       const msg = wrap('Radar pixels could not be read in this browser. Use STANDARD.', w - 4, 'hi');
       msg.forEach((ln, i) => G.line(r0 + 1 + i, b.c0 + 2, ln, w - 4));
@@ -376,7 +390,7 @@ function drawTakeover(G) {
 function show(panel) {
   state.panel = panel;
   if (panel === 'radar') { centerRadarOnce(); tick(); }
-  if (panel === 'meteo') tick();
+  if (panel === 'meteo' || panel === 'models') tick();
   draw();
 }
 
@@ -392,9 +406,10 @@ function centerRadarOnce() {
 }
 
 function setFrame(i) {
-  frame = (i + OFFSETS.length) % OFFSETS.length;
+  const n = frameCount();
+  frame = (i + n) % n;
   radar.frame = frame;
-  std.setFrame(frame);
+  std.setFrame(Math.min(frame, OFFSETS.length - 1));
   draw();
 }
 
@@ -402,7 +417,7 @@ function togglePlay() {
   if (playing) { clearInterval(playing); playing = null; draw(); return; }
   let held = false;
   playing = setInterval(() => {
-    if (frame === OFFSETS.length - 1 && !held) { held = true; return; }
+    if (frame === frameCount() - 1 && !held) { held = true; return; }
     held = false;
     setFrame(frame + 1);
   }, 650);
@@ -446,6 +461,20 @@ function act(a) {
     return scrollBy(arg === '-page' ? -(h - 2) : h - 2);
   }
   if (kind === 'ack') return acknowledge();
+  if (kind === 'mv' || kind === 'em' || kind === 'sm') {
+    const field = { mv: 'view', em: 'ens', sm: 'snd' }[kind];
+    state.models[field] = arg;
+    if (kind === 'sm') state.models.hourOff = 0;
+    save('models', { view: state.models.view, ens: state.models.ens, snd: state.models.snd });
+    const job = { mv: { compare: 'mcompare', ensemble: 'mens', sounding: 'msnd' }[arg], em: 'mens', sm: 'msnd' }[kind];
+    const have = job === 'mcompare' ? state.mcompare : job === 'mens' ? state.mens[state.models.ens] : state.msnd[state.models.snd];
+    if (!have && state.loc) run(job);
+    return invalidate();
+  }
+  if (kind === 'sh') {
+    state.models.hourOff = arg === '0' ? 0 : Math.max(0, state.models.hourOff + Number(arg));
+    return invalidate();
+  }
   if (kind === 'r') {
     const ascii_ = settings.radarMode !== 'standard';
     if (arg === 'prev') { if (playing) togglePlay(); setFrame(frame - 1); }
@@ -603,6 +632,33 @@ const jobs = {
     }
     throw new Error('radar not loaded');
   },
+  async nowcast() {
+    radar.refresh();
+    for (let i = 0; i < 25; i++) {
+      const o = nowcast.outlook(state.loc.lat, state.loc.lon);
+      if (o.ready) {
+        state.outlook = o;
+        if (o.heavyAt != null && o.nowK < 0.5 && Date.now() - lastHeavyLog > 3600e3) {
+          lastHeavyLog = Date.now();
+          log(outlookText(o));
+        }
+        if (o.heavyAt == null && o.nowK < 0.5) lastHeavyLog = 0;
+        return;
+      }
+      if (radar.blocked) { state.outlook = null; return; }
+      await sleep(1000);
+    }
+    throw new Error('radar not loaded');
+  },
+  async mcompare() {
+    const out = {};
+    const res = await Promise.allSettled(['gfs', 'ecmwf', 'rrfs'].map(k => api.getModelSeries(k, state.loc.lat, state.loc.lon)));
+    res.forEach((r, i) => { if (r.status === 'fulfilled') out[['gfs', 'ecmwf', 'rrfs'][i]] = r.value; });
+    if (!Object.keys(out).length) throw res[0].reason || new Error('no model data');
+    state.mcompare = out;
+  },
+  async mens() { const k = state.models.ens; state.mens = { ...state.mens, [k]: await api.getEnsemble(k, state.loc.lat, state.loc.lon) }; },
+  async msnd() { const k = state.models.snd; state.msnd = { ...state.msnd, [k]: await api.getSounding(k, state.loc.lat, state.loc.lon) }; },
   async favAlerts() {
     const list = [];
     for (const fav of otherFavs()) {
@@ -692,6 +748,9 @@ async function tick(force = false) {
   for (const key of Object.keys(EVERY)) {
     if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar') continue;
     if (key === 'grid' && state.panel !== 'meteo') continue;
+    if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
+    if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
+    if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
     const wait = state.errors[key] ? Math.min(EVERY[key], 60e3) : EVERY[key];
@@ -704,7 +763,7 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, storm: null, favAlerts: null, errors: {}, updated: {}, ok: {}, scroll: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, errors: {}, updated: {}, ok: {}, scroll: {} });
   centeredFor = null;
   if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);
@@ -808,7 +867,7 @@ function saveFav(name) {
 }
 
 // ------------------------------------------------------------------ commands
-const PANEL_CMDS = { METEO: 'meteo', METEOGRAM: 'meteo', GRAPH: 'meteo', NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
+const PANEL_CMDS = { MODELS: 'models', MODEL: 'models', MDL: 'models', SOUNDING: 'models', METEO: 'meteo', METEOGRAM: 'meteo', GRAPH: 'meteo', NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
 
 function summary(panel) {
   if (panel === 'now' && state.obs) return `${fmtTempC(state.obs.p.temperature)} ${state.obs.p.textDescription || ''}, station ${state.obs.station.id}`;
@@ -822,7 +881,7 @@ function setOpt(key, val) {
   settings[key] = val;
   saveSettings();
   if (key === 'radarTint') std.applyTint();
-  if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; }
+  if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; if (frame >= OFFSETS.length) setFrame(OFFSETS.length - 1); }
   invalidate();
 }
 

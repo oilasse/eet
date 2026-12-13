@@ -1,12 +1,14 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131335';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131335';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612131335';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131335';
-import { settings } from './store.js?v=202612131335';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131335';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131410';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131410';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612131410';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131410';
+import { settings } from './store.js?v=202612131410';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131410';
+import { outlookText } from './nowcast.js?v=202612131410';
+export { modelsPanel } from './models.js?v=202612131410';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -73,6 +75,8 @@ export function now(state, w) {
   lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
   const storm = stormText(state.storm);
   if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
+  const ol = outlookText(state.outlook);
+  if (ol) lines.push(...wrap(`${ol} (radar projection)`, w, /No rain/.test(ol) ? 'mid' : 'hi'));
   lines.push(blank());
   const LW = 13;
   const facts = [
@@ -495,6 +499,7 @@ export function help(state, w) {
     ['HOURLY', 'Hourly forecast'],
     ['FORECAST', 'Seven-day forecast (also 7DAY)'],
     ['METEO', 'Seven-day meteogram'],
+    ['MODELS', 'Model comparison, ensembles, sounding'],
     ['RADAR', 'Radar map'],
     ['ALERTS', 'Active watches, warnings, advisories'],
     ['AFD', 'Area forecast discussion'],
@@ -538,6 +543,8 @@ export function side(state) {
   add(`SPC day 1 ${d1 ? d1.cat || 'none' : '--'}`);
   const st = stormText(state.storm);
   if (st) add(st, state.storm.none || state.storm.blocked ? 'dim' : 'hi');
+  const ol = outlookText(state.outlook);
+  if (ol) add(ol, /No rain/.test(ol) ? 'dim' : 'hi');
   add('');
   for (const p of (state.fc?.periods || []).slice(0, 10)) add(`${p.name} ${fmtFcTemp(p.temperature, p.temperatureUnit)}`);
   if (state.updated.obs) { add(''); add(`Updated ${fmtTime(new Date(state.updated.obs).toISOString())}`); }

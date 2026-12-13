@@ -13,6 +13,8 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **7-Day:** NWS period forecast; tap a period for the full text
 - **Meteo:** seven-day ASCII meteogram from the NWS gridded forecast: temperature and dew point, rain chance, rain/snow amounts with daily totals, wind and gusts, sky cover
 - **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength is `.` light (on alternate cells), `+` moderate, `#` heavy, `@` intense, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
+- **Radar nowcast:** motion is estimated by matching radar patches between the latest frame and the one 15 minutes earlier; the latest radar is then pushed forward along that motion field into `+10`, `+20` and `+30 MIN FORECAST` frames at the end of the loop. Now shows what the projection says for your location (e.g. `Rain likely in ~20 min`). It moves existing echoes only; it can't predict storms forming or dying.
+- **Models:** GFS, ECMWF and RRFS compared on one chart with daily precipitation totals; GFS or ECMWF ensemble spread (median and middle 80% of runs, plus the share of runs with precipitation each day); and an ASCII Skew-T sounding from GFS or RRFS, steppable by forecast hour, with CAPE, CIN, LCL, LFC, EL, 0-6 km shear, precipitable water and freezing level computed in the browser from a surface-based parcel
 - **Nearest storm:** every 5 minutes the radar within 60 miles is scanned for heavy rain (about 40 dBZ and up); Now shows its distance, direction and estimated motion
 - **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime. Saved places are checked every 2 minutes too; a warning there plays a different chime, is logged, and is listed under Saved places, without taking over the screen.
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
@@ -37,6 +39,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `TEST ALARM` | Play the warning alarm |
 | `REFRESH` | Reload all data |
 | `METEO` | Seven-day meteogram |
+| `MODELS` | Model comparison, ensembles, sounding |
 | `HELP` | Command list |
 
 On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands. PgUp/PgDn, the mouse wheel or dragging scrolls a panel. Every bracketed `[ BUTTON ]` can be clicked or tapped.
@@ -56,6 +59,7 @@ On a desktop, typing anywhere goes to the command line, and the up and down arro
 | [NWS GIS](https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer) | SPC convective outlooks |
 | [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | NEXRAD composite radar tiles; SPC outlook fallback |
 | [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) | City and ZIP search |
+| [Open-Meteo](https://open-meteo.com/) forecast and ensemble APIs | Model comparison, ensembles, sounding profiles (free for non-commercial use) |
 
 ## Running locally
 
@@ -89,6 +93,8 @@ js/grid.js         character grid and row-diff renderer
 js/text.js         wrapping, tables, buttons
 js/panels.js       panel content as text lines
 js/asciiradar.js   ASCII radar (samples radar tiles into character cells)
+js/nowcast.js      radar motion field and forward projection
+js/models.js       model comparison, ensembles, sounding and parcel physics
 js/radar.js        standard Leaflet radar map
 sw.js              offline support for the home-screen app
 manifest.webmanifest  home-screen app name and icons

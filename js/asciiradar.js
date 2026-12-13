@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612131335';
+import { seg } from './text.js?v=202612131410';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -74,6 +74,8 @@ export class AsciiRadar {
     this.warnings = [];
     this.loc = null;
     this.notify = 0;
+    this.nowcast = null;      // set by main
+    this.leads = [];          // nowcast lead times in minutes, set by main
     this.loadBoundaries();
   }
 
@@ -279,14 +281,27 @@ export class AsciiRadar {
     const x0 = this.cx - (w / 2) * cw, y0 = this.cy - (h / 2) * chh;
     const z = this.tileZoom();
 
-    // echoes
+    // echoes; frames past the real ones are nowcast projections
     const SX = 3, SY = 4;
+    const lead = this.frame >= OFFSETS.length ? this.leads[this.frame - OFFSETS.length] : 0;
+    let field = null;
+    let projecting = false;
+    if (lead) {
+      field = this.nowcast && this.nowcast.field(x0, y0, x0 + w * cw, y0 + h * chh);
+      if (!field || field.tooBig) {
+        return { lines: [], pending: this.pending, blocked: this.blocked, projection: field && field.tooBig ? 'zoom' : 'loading' };
+      }
+      projecting = true;
+    }
+    const at = (X, Y) => (projecting
+      ? (this.nowcast.sampleAhead(field, X, Y, lead, z) || 0)
+      : this.sample(this.frame, z, X, Y));
     for (let r = 0; r < h; r++) {
       for (let c = 0; c < w; c++) {
         let k = 0;
         for (let i = 0; i < SX; i++) {
           for (let j = 0; j < SY; j++) {
-            const v = this.sample(this.frame, z, x0 + (c + (i + 0.5) / SX) * cw, y0 + (r + (j + 0.5) / SY) * chh);
+            const v = at(x0 + (c + (i + 0.5) / SX) * cw, y0 + (r + (j + 0.5) / SY) * chh);
             if (v > k) k = v;
           }
         }
@@ -300,6 +315,7 @@ export class AsciiRadar {
     }
     // warm the other frames for this view
     for (let f = 0; f < OFFSETS.length; f++) {
+      if (projecting) break;
       if (f === this.frame) continue;
       for (const [X, Y] of [[x0, y0], [x0 + w * cw, y0], [x0, y0 + h * chh], [x0 + w * cw, y0 + h * chh], [this.cx, this.cy]]) {
         const s = 256 * (1 << z);
