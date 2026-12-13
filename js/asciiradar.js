@@ -3,12 +3,12 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612131318';
+import { seg } from './text.js?v=202612131335';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
-const RAMP = [[0.15, '.'], [0.28, ':'], [0.36, '-'], [0.45, '='], [0.55, '+'], [0.65, '*'], [0.8, '#'], [0.95, '%'], [9, '@']];
-export const RAMP_LEGEND = '. : - = + * # % @';
+// four levels: light, moderate, heavy (about 40 dBZ and up), intense (hail cores)
+export const LEVELS = [['.', 'light'], ['+', 'moderate'], ['#', 'heavy'], ['@', 'intense']];
 const EARTH_KM = 40075;
 const RAD = Math.PI / 180;
 
@@ -48,9 +48,8 @@ function intensity(r, g, b) {
   return k;
 }
 
-function charFor(k) {
-  for (const [t, c] of RAMP) if (k < t) return c;
-  return '@';
+function levelFor(k) {
+  return k < 0.3 ? 0 : k < 0.5 ? 1 : k < 0.85 ? 2 : 3;
 }
 
 function slopeChar(dx, dy) {
@@ -292,8 +291,10 @@ export class AsciiRadar {
           }
         }
         if (k > 0) {
-          ch[r][c] = charFor(k);
-          cl[r][c] = k < 0.3 ? 'mid' : k < 0.6 ? '' : 'hi';
+          const lv = levelFor(k);
+          if (lv === 0 && (r + c) % 2) continue; // light rain on alternate cells only
+          ch[r][c] = LEVELS[lv][0];
+          cl[r][c] = lv === 0 ? 'mid' : lv === 1 ? '' : 'hi';
         }
       }
     }
@@ -319,7 +320,7 @@ export class AsciiRadar {
         }
       }
     };
-    if (this.kmPerCell() < 9) drawSet(this.lines.counties, 'dim');
+    if (this.kmPerCell() < 2.5) drawSet(this.lines.counties, 'dim');
     drawSet(this.lines.states, 'line');
     drawSet(this.lines.nation, 'line');
 

@@ -1,12 +1,12 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131318';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131318';
-import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=202612131318';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131318';
-import { settings } from './store.js?v=202612131318';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131318';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131335';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131335';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612131335';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131335';
+import { settings } from './store.js?v=202612131335';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131335';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -109,24 +109,28 @@ export function hourly(state, w) {
   const periods = h.periods.filter(p => new Date(p.endTime) > Date.now()).slice(0, 24);
   if (!periods.length) return out([...lines, ...wrap('No hourly periods in forecast.', w, 'mid')]);
   const temps = periods.map(p => (p.temperatureUnit === 'C' ? p.temperature * 9 / 5 + 32 : p.temperature));
-  const ch = tempChart(temps, 6);
-  const hiL = fmtFcTemp(Math.round(ch.hi), 'F'), loL = fmtFcTemp(Math.round(ch.lo), 'F');
-  const pad = Math.max(hiL.length, loL.length, 4) + 1;
-  ch.lines.forEach((l, i) => {
-    const label = (i === 0 ? hiL : i === ch.lines.length - 1 ? loL : '').padStart(pad - 1) + ' ';
-    lines.push([seg(label, 'mid'), seg(l, 'hi')]);
-  });
+  const pad = 6;
+  const n = periods.length;
+  const lo = Math.min(...temps), hi = Math.max(...temps);
+  const R = 6;
+  const pos = t => Math.round(((t - lo) / Math.max(1, hi - lo)) * (R - 1));
+  const hiC = temps.indexOf(hi), loC = temps.indexOf(lo);
+  const place = (c, text) => ' '.repeat(Math.max(0, Math.min(c - Math.floor(text.length / 2), n - text.length))) + text;
+  lines.push(...wrap('Temperature', w, 'dim'));
+  lines.push([seg(' '.repeat(pad)), seg(place(hiC, `${fmtFcTemp(Math.round(hi), 'F')}`), 'hi')]);
+  for (let r = R - 1; r >= 0; r--) lines.push([seg(' '.repeat(pad)), seg(temps.map(t => (pos(t) === r ? '#' : ' ')).join(''), 'hi')]);
+  lines.push([seg(' '.repeat(pad)), seg(place(loC, `${fmtFcTemp(Math.round(lo), 'F')}`), 'mid')]);
   let axis = '', labels = '';
   periods.forEach((p, i) => {
     axis += i % 6 === 0 ? '|' : '-';
     if (i % 6 === 0) labels = labels.padEnd(i) + fmtHour(p.startTime);
   });
-  lines.push([seg(' '.repeat(pad)), seg(axis, 'line')]);
-  lines.push([seg(' '.repeat(pad)), seg(labels, 'mid')]);
-  lines.push(blank());
-  lines.push([seg('Rain'.padStart(pad - 1) + ' ', 'mid'), seg(precipBars(periods.map(p => p.probabilityOfPrecipitation?.value ?? 0)), 'hi')]);
-  lines.push(...wrap('_ 0%  . 1-20  - 21-40  = 41-60  # 61+', w, 'dim').map(l => [seg(' '.repeat(Math.min(pad, 6))), ...l]));
-  lines.push(blank());
+  const axisLines = [[seg(' '.repeat(pad)), seg(axis, 'line')], [seg(' '.repeat(pad)), seg(labels, 'mid')]];
+  lines.push(...axisLines, blank());
+  lines.push(...wrap('Rain chance', w, 'dim'));
+  bars(periods.map(p => p.probabilityOfPrecipitation?.value ?? 0), 100, 3)
+    .forEach((b, i, a) => lines.push([seg((i === 0 ? '100%' : i === a.length - 1 ? '0%' : '').padStart(pad - 1) + ' ', 'mid'), seg(b, 'hi')]));
+  lines.push(...axisLines, blank());
   const wide = w >= 64;
   const cols = [
     { h: 'Time', w: 4 }, { h: 'Temp', w: 4, align: 'r' }, { h: 'Rain', w: 4, align: 'r' },
@@ -185,7 +189,7 @@ export function week(state, w) {
 }
 
 // ---------------------------------------------------------------- METEOGRAM
-function bars(values, max, rows, full = '#', half = ':') {
+function bars(values, max, rows, full = '|', half = '.') {
   const steps = rows * 2;
   const lv = values.map(v => (v == null || v <= 0 ? 0 : Math.max(1, Math.round((Math.min(v, max) / max) * steps))));
   const out = [];
@@ -244,52 +248,48 @@ export function meteo(state, w) {
   bars(agg(g.pop, max), 100, 4).forEach((s2, i, a) => lines.push(row(i === 0 ? '100%' : i === a.length - 1 ? '0%' : '', s2)));
   lines.push(...axisLines, blank());
 
-  // amounts
+  // precipitation: one row per day with amount and a short bar
   const inch = mm => mm / 25.4;
-  const ramp = (v, steps) => (v <= 0.001 ? ' ' : steps.find(([t]) => v < t)?.[1] ?? '#');
-  const Q = agg(g.qpf, sum), Sn = agg(g.snow, sum);
-  const rainSteps = metric ? [[1, '.'], [2.5, ':'], [6, '-'], [12, '=']] : [[0.05, '.'], [0.1, ':'], [0.25, '-'], [0.5, '=']];
-  const snowSteps = metric ? [[10, '.'], [25, ':'], [50, '-'], [100, '=']] : [[0.5, '.'], [1, ':'], [2, '-'], [4, '=']];
-  const conv = v => (v == null ? 0 : metric ? v : inch(v));
-  lines.push(...wrap(`Precipitation amount (${metric ? 'mm' : 'in'}): . : - = # light to heavy`, w, 'dim'));
-  lines.push(row('Rain', Q.map(v => ramp(conv(v), rainSteps)).join('')));
-  const anySnow = Sn.some(v => v && v > 0);
-  if (anySnow) lines.push(row('Snow', Sn.map(v => ramp(conv(v) / (metric ? 1 : 1), snowSteps)).join('')));
-  lines.push(...axisLines);
-  // daily totals
   const totals = {};
   for (let h = 0; h < GRID_HOURS; h++) {
-    const t = g.t0 + h * 3600e3;
-    const key = dayName(t);
+    const key = dayName(g.t0 + h * 3600e3);
     totals[key] = totals[key] || { rain: 0, snow: 0, order: h };
     totals[key].rain += g.qpf[h] || 0;
     totals[key].snow += g.snow[h] || 0;
   }
   const fmtAmt = mm => (metric ? `${mm.toFixed(1)}mm` : `${inch(mm).toFixed(2)}in`);
-  const tl = Object.entries(totals).sort((a, b) => a[1].order - b[1].order)
-    .map(([d, v]) => `${d} ${fmtAmt(v.rain)}${v.snow > 0 ? ` +${fmtAmt(v.snow)} snow` : ''}`);
-  lines.push(...wrap(tl.join('   '), w, 'mid'));
+  const per = metric ? 2.5 : 2.54; // one bar per 0.1 in or 2.5 mm
+  lines.push(...wrap(`Precipitation by day (| = ${metric ? '2.5 mm' : '0.1 in'})`, w, 'dim'));
+  for (const [d, v] of Object.entries(totals).sort((x, y) => x[1].order - y[1].order)) {
+    const nb = Math.min(w - 16, Math.round(v.rain / per));
+    const line = [seg(`  ${d}  `, 'mid'), seg(fmtAmt(v.rain).padStart(7), v.rain > 0.25 ? 'hi' : 'dim'), seg('  '), seg('|'.repeat(nb), 'hi')];
+    if (v.snow > 0.5) line.push(seg(`  +${fmtAmt(v.snow)} snow`, 'hi'));
+    lines.push(line);
+  }
   lines.push(blank());
 
   // wind
   const Wd = agg(g.wind, mean).map(toS), Gs = agg(g.gust, max).map(toS);
   const wmax = Math.max(20, ...Gs.filter(v => v != null), ...Wd.filter(v => v != null));
   const top = Math.ceil(wmax / 5) * 5;
-  lines.push(...wrap(`Wind #   Gusts :   (${metric ? 'km/h' : 'mph'})`, w, 'dim'));
+  lines.push(...wrap(`Wind |   Gusts '   (${metric ? 'km/h' : 'mph'})`, w, 'dim'));
   const WR = 4;
+  const band = v => (v == null ? -1 : Math.min(WR - 1, Math.floor((v / top) * WR)));
   for (let r = WR - 1; r >= 0; r--) {
     let str = '';
     for (let c = 0; c < n; c++) {
       const lvl = (r + 0.5) / WR * top;
-      str += (Wd[c] ?? 0) >= lvl ? '#' : (Gs[c] ?? 0) >= lvl ? ':' : ' ';
+      if ((Wd[c] ?? 0) >= lvl) str += '|';
+      else if (Gs[c] != null && Gs[c] > (Wd[c] ?? 0) && band(Gs[c]) === r) str += "'";
+      else str += ' ';
     }
     lines.push(row(r === WR - 1 ? `${top}` : r === 0 ? '0' : '', str));
   }
   lines.push(...axisLines, blank());
 
   // sky cover
-  const skyCh = v => (v == null ? ' ' : v < 12.5 ? ' ' : v < 37.5 ? '.' : v < 62.5 ? ':' : v < 87.5 ? '=' : '#');
-  lines.push(...wrap('Sky cover: clear . : = # overcast', w, 'dim'));
+  const skyCh = v => (v == null || v < 25 ? ' ' : v < 70 ? '-' : '=');
+  lines.push(...wrap('Sky cover: blank clear  - partly cloudy  = cloudy', w, 'dim'));
   lines.push(row('Sky', agg(g.sky, mean).map(skyCh).join('')));
   lines.push(...axisLines, blank());
   lines.push(...wrap(`NWS gridded forecast, updated ${fmtDayTime(g.updated)}`, w, 'dim'));

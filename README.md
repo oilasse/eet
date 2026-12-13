@@ -12,7 +12,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
 - **7-Day:** NWS period forecast; tap a period for the full text
 - **Meteo:** seven-day ASCII meteogram from the NWS gridded forecast: temperature and dew point, rain chance, rain/snow amounts with daily totals, wind and gusts, sky cover
-- **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength runs `. : - = + * # % @`, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
+- **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength is `.` light (on alternate cells), `+` moderate, `#` heavy, `@` intense, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
 - **Nearest storm:** every 5 minutes the radar within 60 miles is scanned for heavy rain (about 40 dBZ and up); Now shows its distance, direction and estimated motion
 - **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime. Saved places are checked every 2 minutes too; a warning there plays a different chime, is logged, and is listed under Saved places, without taking over the screen.
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps

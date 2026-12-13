@@ -5,7 +5,7 @@
 //   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
 //   geocoding-api.open-meteo.com  place and ZIP search
 
-import { sleep } from './util.js?v=202612131318';
+import { sleep } from './util.js?v=202612131335';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';

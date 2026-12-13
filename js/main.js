@@ -1,14 +1,14 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131318';
-import { load, save, settings, saveSettings } from './store.js?v=202612131318';
-import * as api from './api.js?v=202612131318';
-import * as P from './panels.js?v=202612131318';
-import * as audio from './audio.js?v=202612131318';
-import { pressureNum, fmtTempC } from './units.js?v=202612131318';
-import { Grid, Screen } from './grid.js?v=202612131318';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131318';
-import { bigText, LOGO } from './ascii.js?v=202612131318';
-import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=202612131318';
-import * as std from './radar.js?v=202612131318';
+import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131335';
+import { load, save, settings, saveSettings } from './store.js?v=202612131335';
+import * as api from './api.js?v=202612131335';
+import * as P from './panels.js?v=202612131335';
+import * as audio from './audio.js?v=202612131335';
+import { pressureNum, fmtTempC } from './units.js?v=202612131335';
+import { Grid, Screen } from './grid.js?v=202612131335';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131335';
+import { bigText, LOGO } from './ascii.js?v=202612131335';
+import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612131335';
+import * as std from './radar.js?v=202612131335';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -274,10 +274,22 @@ function drawRadar(G) {
     btn('+', 'r:in'), btn('-', 'r:out'), btn('CENTER', 'r:center'),
     btn(ascii_ ? 'STANDARD' : 'ASCII', 'r:mode'),
   ], w);
-  const legend = ascii_
-    ? [seg('light ', 'dim'), seg(RAMP_LEGEND, 'hi'), seg(' heavy  ', 'dim'), seg('X', 'inv'), seg(' you  ', 'dim'), seg('  ', 'inv'), seg(' warning', 'dim')]
-    : [seg('Standard map. Drag and pinch inside the map.', 'dim')];
-  const legendLines = len(legend) > w ? [legend.slice(0, 3), legend.slice(3)] : [legend];
+  const legendItems = ascii_
+    ? [
+      ...LEVELS.map(([c, name], i) => [seg(c, i === 0 ? 'mid' : i === 1 ? '' : 'hi'), seg(` ${name}`, 'dim')]),
+      [seg('X', 'inv'), seg(' you', 'dim')],
+      [seg('  ', 'inv'), seg(' warning', 'dim')],
+    ]
+    : [[seg('Standard map. Drag and pinch inside the map.', 'dim')]];
+  const legendLines = [];
+  let cur = [], cl = 0;
+  for (const it of legendItems) {
+    const l = len(it);
+    if (cl && cl + 2 + l > w) { legendLines.push(cur); cur = []; cl = 0; }
+    if (cl) { cur.push(seg('  ')); cl += 2; }
+    cur.push(...it); cl += l;
+  }
+  if (cur.length) legendLines.push(cur);
   const mh = b.h - 1 - legendLines.length - ctl.length;
   const r0 = b.r0 + 1;
   mapRegion = { r0, c0: b.c0, h: mh, w };

@@ -2,25 +2,25 @@
 // connection. Weather data is not cached here; the app keeps its last good data itself.
 // tools/bump-version.sh updates the ?v= tags below along with the rest of the site.
 
-const VERSION = '?v=202612131318';
+const VERSION = '?v=202612131335';
 const CACHE = 'eet-' + VERSION.slice(3);
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/eet.css?v=202612131318',
-  './js/api.js?v=202612131318',
-  './js/ascii.js?v=202612131318',
-  './js/asciiradar.js?v=202612131318',
-  './js/audio.js?v=202612131318',
-  './js/grid.js?v=202612131318',
-  './js/main.js?v=202612131318',
-  './js/panels.js?v=202612131318',
-  './js/radar.js?v=202612131318',
-  './js/store.js?v=202612131318',
-  './js/text.js?v=202612131318',
-  './js/units.js?v=202612131318',
-  './js/util.js?v=202612131318',
+  './css/eet.css?v=202612131335',
+  './js/api.js?v=202612131335',
+  './js/ascii.js?v=202612131335',
+  './js/asciiradar.js?v=202612131335',
+  './js/audio.js?v=202612131335',
+  './js/grid.js?v=202612131335',
+  './js/main.js?v=202612131335',
+  './js/panels.js?v=202612131335',
+  './js/radar.js?v=202612131335',
+  './js/store.js?v=202612131335',
+  './js/text.js?v=202612131335',
+  './js/units.js?v=202612131335',
+  './js/util.js?v=202612131335',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/topojson-client.min.js',
