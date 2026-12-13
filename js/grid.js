@@ -2,7 +2,7 @@
 // character, a CSS class and an optional click action. Rows are rendered as runs of
 // identical class/action, and only rows whose HTML changed are written to the DOM.
 
-import { fit } from './text.js?v=2026121301';
+import { fit } from './text.js?v=202612131302';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const esc = s => s.replace(/[&<>"]/g, c => ESC[c]);
@@ -14,6 +14,7 @@ export class Grid {
     this.ch = [];
     this.cl = [];
     this.ac = [];
+    this.rules = [];          // thin drawn lines, positioned on cell centers
     for (let r = 0; r < rows; r++) {
       this.ch.push(new Array(cols).fill(' '));
       this.cl.push(new Array(cols).fill(''));
@@ -47,20 +48,11 @@ export class Grid {
     }
   }
 
-  hline(r, c, w, cls = 'line', ends = '+') {
-    this.put(r, c, ends + '-'.repeat(Math.max(0, w - 2)) + ends, cls);
-  }
-
-  vline(r, c, h, cls = 'line') {
-    for (let i = 0; i < h; i++) this.put(r + i, c, '|', cls);
-  }
-
-  box(r, c, h, w, cls = 'line') {
-    this.hline(r, c, w, cls);
-    this.hline(r + h - 1, c, w, cls);
-    this.vline(r + 1, c, h - 2, cls);
-    this.vline(r + 1, c + w - 1, h - 2, cls);
-  }
+  // Lines are drawn as thin rules through the middle of the cells they occupy,
+  // so the cells themselves stay blank.
+  hline(r, c, w) { this.rules.push(['h', r, c, w]); }
+  vline(r, c, h) { this.rules.push(['v', r, c, h]); }
+  box(r, c, h, w) { this.rules.push(['b', r, c, h, w]); }
 
   rowHTML(r) {
     const ch = this.ch[r], cl = this.cl[r], ac = this.ac[r];
@@ -81,10 +73,14 @@ export class Grid {
 }
 
 export class Screen {
-  constructor(el) {
+  constructor(el, rulesEl) {
     this.el = el;
+    this.rulesEl = rulesEl;
     this.rowsEl = [];
     this.prev = [];
+    this.prevRules = '';
+    this.cw = 10;
+    this.lh = 20;
   }
 
   resize(rows) {
@@ -100,7 +96,21 @@ export class Screen {
     }
   }
 
+  drawRules(rules) {
+    const key = JSON.stringify(rules) + this.cw + this.lh;
+    if (key === this.prevRules) return;
+    this.prevRules = key;
+    const { cw, lh } = this;
+    const X = c => Math.round((c + 0.5) * cw), Y = r => Math.round((r + 0.5) * lh);
+    this.rulesEl.innerHTML = rules.map(([t, r, c, a, b]) => {
+      if (t === 'h') return `<i class="rh" style="left:${X(c)}px;top:${Y(r)}px;width:${X(c + a - 1) - X(c)}px"></i>`;
+      if (t === 'v') return `<i class="rv" style="left:${X(c)}px;top:${Y(r) - Math.round(lh / 2)}px;height:${a * lh}px"></i>`;
+      return `<i class="rb" style="left:${X(c)}px;top:${Y(r)}px;width:${X(c + b - 1) - X(c)}px;height:${Y(r + a - 1) - Y(r)}px"></i>`;
+    }).join('');
+  }
+
   draw(grid) {
+    this.drawRules(grid.rules);
     for (let r = 0; r < grid.rows; r++) {
       const h = grid.rowHTML(r);
       if (h !== this.prev[r]) {

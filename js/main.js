@@ -1,14 +1,14 @@
-import { $, setTimeZone, clockNow } from './util.js?v=2026121301';
-import { load, save, settings, saveSettings } from './store.js?v=2026121301';
-import * as api from './api.js?v=2026121301';
-import * as P from './panels.js?v=2026121301';
-import * as audio from './audio.js?v=2026121301';
-import { pressureNum, fmtTempC } from './units.js?v=2026121301';
-import { Grid, Screen } from './grid.js?v=2026121301';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=2026121301';
-import { bigText, LOGO } from './ascii.js?v=2026121301';
-import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=2026121301';
-import * as std from './radar.js?v=2026121301';
+import { $, setTimeZone, clockNow } from './util.js?v=202612131302';
+import { load, save, settings, saveSettings } from './store.js?v=202612131302';
+import * as api from './api.js?v=202612131302';
+import * as P from './panels.js?v=202612131302';
+import * as audio from './audio.js?v=202612131302';
+import { pressureNum, fmtTempC } from './units.js?v=202612131302';
+import { Grid, Screen } from './grid.js?v=202612131302';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131302';
+import { bigText, LOGO } from './ascii.js?v=202612131302';
+import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=202612131302';
+import * as std from './radar.js?v=202612131302';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -40,7 +40,7 @@ const TABS = [
 const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, areaAlerts: 60e3, radar: 300e3 };
 
 const screenEl = $('#screen');
-const screen = new Screen(screenEl);
+const screen = new Screen(screenEl, $('#rules'));
 const cmdEl = $('#cmd');
 const mapEl = $('#map');
 const radar = new AsciiRadar(() => { radarVersion++; if (state.panel === 'radar') draw(); });
@@ -74,6 +74,8 @@ function measure() {
   screenEl.style.width = `${cols * cw}px`;
   document.documentElement.style.setProperty('--lh', `${lh}px`);
   screen.resize(rows);
+  screen.cw = cw;
+  screen.lh = lh;
   radar.aspect = lh / cw;
   layout = computeLayout();
   placeInput();
@@ -151,11 +153,7 @@ function compose() {
   G.box(0, 0, rows, cols);
   G.hline(l.sepTop, 0, cols);
   G.hline(l.sepLog, 0, cols);
-  if (l.sideW) {
-    G.vline(l.sepTop + 1, l.div, l.sepLog - l.sepTop - 1);
-    G.put(l.sepTop, l.div, '+', 'line');
-    G.put(l.sepLog, l.div, '+', 'line');
-  }
+  if (l.sideW) G.vline(l.sepTop, l.div, l.sepLog - l.sepTop);
   drawHeader(G);
   // tabs
   flow(tabItems(l.phone), l.tabW, 1).forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
@@ -239,7 +237,6 @@ function scrollBar(G, col, r0, h, total, off) {
   if (total <= h) return;
   const maxOff = total - h;
   const thumb = r0 + 1 + Math.round((off / maxOff) * Math.max(0, h - 3));
-  for (let i = 0; i < h; i++) G.put(r0 + i, col, '|', 'line', '');
   G.put(thumb, col, '#', 'mid');
   G.put(r0, col, '^', off > 0 ? 'hi' : 'line', 'scroll:-page');
   G.put(r0 + h - 1, col, 'v', off < maxOff ? 'hi' : 'line', 'scroll:+page');
@@ -255,7 +252,7 @@ function drawPanel(G) {
     const ln = lines[off + i];
     if (ln) G.line(b.r0 + i, b.c0, ln, b.w);
   }
-  scrollBar(G, layout.div, b.r0, b.h, lines.length, off);
+  scrollBar(G, b.c0 + b.w, b.r0, b.h, lines.length, off);
 }
 
 let radarCache = { key: null, res: null };

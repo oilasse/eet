@@ -96,19 +96,17 @@ export function flow(items, w, gap = 1) {
   return lines;
 }
 
-// ASCII table with +---+ borders.
+// Plain aligned columns: dim header, two-space gaps, no rules.
 //   cols: [{h, w, align, flex, min}]  (one column may be flex: it takes the remaining width)
-//   rows: [{cells: [cell...], a, c}] or {span: text|lines, a, c} or {rule: true}
+//   rows: [{cells: [cell...], a, c}] or {span: text|lines, a, c} or {rule: true} (a blank line)
 //   cell: string, or array of [text, cls] pairs (each becomes its own wrapped line group)
 export function table(cols, rows, w, { header = true } = {}) {
   const n = cols.length;
+  const GAP = 2;
   const fixed = cols.reduce((s, c) => s + (c.flex ? 0 : c.w), 0);
-  const avail = w - fixed - (3 * n + 1);
+  const avail = w - fixed - GAP * (n - 1);
   const widths = cols.map(c => (c.flex ? Math.max(c.min || 4, avail) : c.w));
-  const inner = widths.reduce((s, x) => s + x, 0) + 3 * (n - 1);
-  const B = 'line';
-  const rule = () => [seg('+' + widths.map(x => '-'.repeat(x + 2)).join('+') + '+', B)];
-  const out = [rule()];
+  const out = [];
   const rowLines = (cells, c = '', a = '') => {
     const blocks = cells.map((cell, i) => {
       const parts = Array.isArray(cell) ? cell : [[cell, c]];
@@ -118,28 +116,24 @@ export function table(cols, rows, w, { header = true } = {}) {
     });
     const h = Math.max(...blocks.map(b => b.length));
     for (let r = 0; r < h; r++) {
-      const line = [seg('| ', B, a)];
+      const line = [];
       blocks.forEach((b, i) => {
         const cell = b[r] || [seg('', c, a)];
         line.push(...fit(cell, widths[i], cols[i].align).map(s => ({ ...s, a: s.a || a })));
-        line.push(seg(i < n - 1 ? ' | ' : ' |', B, a));
+        if (i < n - 1) line.push(seg(' '.repeat(GAP), '', a));
       });
       out.push(line);
     }
   };
-  if (header) {
-    rowLines(cols.map(c => c.h), 'mid');
-    out.push(rule());
-  }
+  if (header && cols.some(c => c.h)) rowLines(cols.map(c => c.h), 'dim');
   for (const row of rows) {
-    if (row.rule) { out.push(rule()); continue; }
+    if (row.rule) { out.push([seg('')]); continue; }
     if (row.span != null) {
-      const lines = typeof row.span === 'string' ? wrap(row.span, inner, row.c || '', row.a || '') : row.span;
-      for (const ln of lines) out.push([seg('| ', B), ...fit(ln, inner), seg(' |', B)]);
+      const lines = typeof row.span === 'string' ? wrap(row.span, w - 2, row.c || '', row.a || '') : row.span;
+      for (const ln of lines) out.push([seg('  '), ...ln]);
       continue;
     }
     rowLines(row.cells, row.c || '', row.a || '');
   }
-  out.push(rule());
   return out;
 }

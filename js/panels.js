@@ -1,12 +1,12 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js?v=2026121301';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=2026121301';
-import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=2026121301';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=2026121301';
-import { settings } from './store.js?v=2026121301';
-import { CAT_ORDER } from './api.js?v=2026121301';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js?v=202612131302';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131302';
+import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=202612131302';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131302';
+import { settings } from './store.js?v=202612131302';
+import { CAT_ORDER } from './api.js?v=202612131302';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -153,7 +153,7 @@ export function week(state, w) {
     const sf = ascii(p.shortForecast);
     rows.push({ a: act, cells: wide ? [[[name, nameC]], t, pop, sf] : [[[name, nameC], ['  ' + sf, 'mid']], t, pop] });
     if (open) {
-      const inner = w - 4;
+      const inner = w - 2;
       const ic = icon(p.shortForecast, p.isDaytime).map(s => [seg(s, 'mid')]);
       const sideBySide = inner >= ICON_W + 24;
       const text = wrap(fmtWindText(p.detailedForecast), sideBySide ? inner - ICON_W - 2 : inner);

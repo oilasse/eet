@@ -68,6 +68,13 @@ body.crt #screen { text-shadow: var(--glow); }
 .curs { background: var(--fg-hi); color: var(--bg-ink); text-shadow: none; animation: blink 1.06s steps(1) infinite; }
 @keyframes blink { 50% { background: transparent; color: var(--fg-hi); } }
 
+#rules { position: absolute; inset: 0; pointer-events: none; }
+#rules i { position: absolute; display: block; border-color: var(--line); border-style: solid; border-width: 0; }
+#rules .rh { height: 0; border-top-width: 1px; }
+#rules .rv { width: 0; border-left-width: 1px; }
+#rules .rb { border-width: 1px; }
+body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
+
 #cmd {
   position: absolute;
   border: 0; outline: none; padding: 0; margin: 0;
