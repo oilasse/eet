@@ -1,14 +1,14 @@
-import { $, setTimeZone, clockNow } from './util.js?v=202612131302';
-import { load, save, settings, saveSettings } from './store.js?v=202612131302';
-import * as api from './api.js?v=202612131302';
-import * as P from './panels.js?v=202612131302';
-import * as audio from './audio.js?v=202612131302';
-import { pressureNum, fmtTempC } from './units.js?v=202612131302';
-import { Grid, Screen } from './grid.js?v=202612131302';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131302';
-import { bigText, LOGO } from './ascii.js?v=202612131302';
-import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=202612131302';
-import * as std from './radar.js?v=202612131302';
+import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131318';
+import { load, save, settings, saveSettings } from './store.js?v=202612131318';
+import * as api from './api.js?v=202612131318';
+import * as P from './panels.js?v=202612131318';
+import * as audio from './audio.js?v=202612131318';
+import { pressureNum, fmtTempC } from './units.js?v=202612131318';
+import { Grid, Screen } from './grid.js?v=202612131318';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131318';
+import { bigText, LOGO } from './ascii.js?v=202612131318';
+import { AsciiRadar, OFFSETS, RAMP_LEGEND } from './asciiradar.js?v=202612131318';
+import * as std from './radar.js?v=202612131318';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -18,7 +18,8 @@ const state = {
   favs: load('favs', []),
   meta: null, stations: null,
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
-  errors: {}, updated: {},
+  grid: null, storm: null, favAlerts: null,
+  errors: {}, updated: {}, ok: {},
   panel: 'now',
   search: null,
   open: new Set(),
@@ -34,10 +35,11 @@ let takeoverAlerts = [];
 let flash = false;
 
 const TABS = [
-  ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['radar', 'RADAR', 'RADR'],
+  ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'DISCUSSION', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, areaAlerts: 60e3, radar: 300e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, favAlerts: 120e3, grid: 1800e3, areaAlerts: 60e3, radar: 300e3 };
+const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts'];
 
 const screenEl = $('#screen');
 const screen = new Screen(screenEl, $('#rules'));
@@ -112,7 +114,7 @@ function placeInput() {
 }
 
 function tabItems(phone) {
-  const n = state.alerts?.length || 0;
+  const n = (state.alerts?.length || 0) + (state.favAlerts || []).reduce((t, f) => t + (f.alerts?.length || 0), 0);
   return TABS.map(([id, full, short]) => {
     let label = phone ? short : full;
     if (id === 'alerts' && n) label += ` ${n}`;
@@ -132,7 +134,7 @@ let panelCache = { key: null, out: null };
 function panelOut(w) {
   const key = `${state.panel}|${w}|${version}|${settings.units}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, hourly: P.hourly, week: P.week, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
+    const fn = { now: P.now, hourly: P.hourly, week: P.week, meteo: P.meteo, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -211,10 +213,12 @@ function drawHeader(G) {
   let r = 2;
   for (const ln of title) { if (r > hb - 1) break; G.line(r++, 3, ln, tw); }
   const where = [seg(ascii(state.loc ? state.loc.name : 'No location set'), 'mid')];
-  if (l.phone) G.line(hb + 1, 3, where, cols - 6);
+  const off = staleSince();
+  const status = off ? [seg('OFFLINE', 'inv'), seg(` Data from ${fmtTime(new Date(off).toISOString())}`, 'hi')] : [seg(clockNow(), 'dim')];
+  if (l.phone) G.line(hb + 1, 3, off ? [...where, seg('  '), ...status] : where, cols - 6);
   else {
     if (r <= hb) G.line(r++, 3, where, tw);
-    if (r <= hb) G.line(r++, 3, [seg(clockNow(), 'dim')], tw);
+    if (r <= hb) G.line(r++, 3, status, tw);
   }
 }
 
@@ -360,6 +364,7 @@ function drawTakeover(G) {
 function show(panel) {
   state.panel = panel;
   if (panel === 'radar') { centerRadarOnce(); tick(); }
+  if (panel === 'meteo') tick();
   draw();
 }
 
@@ -576,7 +581,69 @@ const jobs = {
     std.setWarnings(allAlerts());
   },
   async radar() { radar.refresh(); std.refreshRadar(); },
+  async grid() { state.grid = await api.getGrid(state.meta.gridUrl); },
+  async storm() {
+    radar.refresh();
+    for (let i = 0; i < 20; i++) {
+      const r = radar.scan(state.loc.lat, state.loc.lon);
+      if (r.blocked || r.ready) { state.storm = r; return; }
+      await sleep(1000);
+    }
+    throw new Error('radar not loaded');
+  },
+  async favAlerts() {
+    const list = [];
+    for (const fav of otherFavs()) {
+      try {
+        const alerts = await api.getAlertsPoint(fav.lat, fav.lon);
+        list.push({ fav, alerts });
+        for (const a of alerts) {
+          const key = `fav:${a.id}`;
+          if (seen[key]) continue;
+          const refs = (a.references || []).map(r => `fav:${r.identifier || r['@id']}`);
+          seen[key] = Date.now();
+          if (/Warning$/.test(a.event || '') && !refs.some(r => seen[r])) {
+            log(`${a.event} at ${fav.name}`);
+            audio.favChime();
+          }
+        }
+      } catch (e) {
+        list.push({ fav, alerts: [], error: true });
+      }
+    }
+    save('seen', seen);
+    state.favAlerts = list;
+  },
 };
+
+function otherFavs() {
+  if (!state.loc) return state.favs;
+  return state.favs.filter(f => Math.abs(f.lat - state.loc.lat) > 1e-4 || Math.abs(f.lon - state.loc.lon) > 1e-4);
+}
+
+// ------------------------------------------------------------------ offline snapshot
+function saveSnap() {
+  if (!state.loc) return;
+  const snap = { lat: state.loc.lat, lon: state.loc.lon, ok: state.ok };
+  for (const k of SNAP_KEYS) snap[k] = state[k];
+  save('snap', snap);
+}
+
+function loadSnap() {
+  const snap = load('snap', null);
+  if (!snap || !state.loc || Math.abs(snap.lat - state.loc.lat) > 1e-4 || Math.abs(snap.lon - state.loc.lon) > 1e-4) return;
+  for (const k of SNAP_KEYS) if (snap[k] != null) state[k] = snap[k];
+  state.ok = snap.ok || {};
+  if (state.meta) setTimeZone(state.meta.timeZone);
+}
+
+// When data is old because the network is down, return the time of the last good update.
+function staleSince() {
+  const t = state.ok.obs || state.ok.fc;
+  if (!t || !state.loc) return null;
+  const failing = !navigator.onLine || state.errors.obs || state.errors.fc || state.errors.meta;
+  return failing && Date.now() - t > 10 * 60e3 ? t : null;
+}
 
 const inflight = {};
 async function run(key) {
@@ -587,6 +654,8 @@ async function run(key) {
     await jobs[key]();
     if (token !== locToken) return;
     delete state.errors[key];
+    state.ok[key] = Date.now();
+    if (SNAP_KEYS.includes(key)) saveSnap();
   } catch (e) {
     if (token !== locToken) return;
     fail(key, e);
@@ -610,6 +679,8 @@ async function tick(force = false) {
   let obsRan = false;
   for (const key of Object.keys(EVERY)) {
     if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar') continue;
+    if (key === 'grid' && state.panel !== 'meteo') continue;
+    if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
     const wait = state.errors[key] ? Math.min(EVERY[key], 60e3) : EVERY[key];
     if (force || now - last >= wait) { run(key); if (key === 'obs') obsRan = true; }
@@ -621,7 +692,7 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, errors: {}, updated: {}, scroll: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, storm: null, favAlerts: null, errors: {}, updated: {}, ok: {}, scroll: {} });
   centeredFor = null;
   if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);
@@ -720,11 +791,12 @@ function saveFav(name) {
   state.favs.push(f);
   save('favs', state.favs);
   log(`Saved favorite ${state.favs.length}: ${f.name}`);
+  state.updated.favAlerts = 0;
   invalidate();
 }
 
 // ------------------------------------------------------------------ commands
-const PANEL_CMDS = { NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
+const PANEL_CMDS = { METEO: 'meteo', METEOGRAM: 'meteo', GRAPH: 'meteo', NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
 
 function summary(panel) {
   if (panel === 'now' && state.obs) return `${fmtTempC(state.obs.p.temperature)} ${state.obs.p.textDescription || ''}, station ${state.obs.station.id}`;
@@ -851,6 +923,11 @@ setInterval(() => { if (!takeoverAlerts.length) draw(); }, 350);
 setInterval(() => { if (takeoverAlerts.length) { flash = !flash; draw(); } }, 500);
 
 // ------------------------------------------------------------------ start
+loadSnap();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+window.addEventListener('online', () => { draw(); tick(true); });
+window.addEventListener('offline', draw);
+
 document.fonts.ready.then(() => {
   measure();
   if (state.loc) {

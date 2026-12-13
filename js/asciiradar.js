@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612131302';
+import { seg } from './text.js?v=202612131318';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -201,6 +201,75 @@ export class AsciiRadar {
     const i = (iy * 256 + ix) * 4;
     if (d[i + 3] < 16) return 0;
     return intensity(d[i], d[i + 1], d[i + 2]);
+  }
+
+  // Pixel sample in world pixels at zoom z. undefined while the tile is still loading.
+  samplePx(frame, z, px, py) {
+    const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
+    const d = this.tile(frame, z, tx, ty);
+    if (d === null) return undefined;
+    if (!d.length) return 0;
+    const i = ((Math.floor(py) - ty * 256) * 256 + (Math.floor(px) - tx * 256)) * 4;
+    if (d[i + 3] < 16) return 0;
+    return intensity(d[i], d[i + 1], d[i + 2]);
+  }
+
+  // Nearest heavy echo (about 40 dBZ and up) within radiusKm of a point, with motion
+  // estimated from the frame 15 minutes earlier. Returns {ready:false} while tiles load.
+  scan(lat, lon, radiusKm = 96.6) {
+    if (this.blocked) return { blocked: true };
+    const z = 7, S = 256 * (1 << z);
+    const [X, Y] = merc(lat, lon);
+    const px0 = X * S, py0 = Y * S;
+    const kmPx = (EARTH_KM * Math.cos(lat * RAD)) / S;
+    const R = Math.ceil(radiusKm / kmPx);
+    const HEAVY = 0.5;
+    const collect = (frame, cx = 0, cy = 0, rad = R) => {
+      const pts = [];
+      let missing = false;
+      for (let dy = -rad; dy <= rad; dy += 2) {
+        for (let dx = -rad; dx <= rad; dx += 2) {
+          if (dx * dx + dy * dy > rad * rad) continue;
+          const v = this.samplePx(frame, z, px0 + cx + dx, py0 + cy + dy);
+          if (v === undefined) { missing = true; continue; }
+          if (v >= HEAVY) pts.push([cx + dx, cy + dy]);
+        }
+      }
+      return { pts, missing };
+    };
+    const latest = OFFSETS.length - 1;
+    const now = collect(latest);
+    if (now.missing) return { ready: false };
+    if (!now.pts.length) return { ready: true, none: true };
+    let best = now.pts[0], bd = Infinity;
+    for (const p of now.pts) { const d = p[0] * p[0] + p[1] * p[1]; if (d < bd) { bd = d; best = p; } }
+    const centroid = (pts, c, rad) => {
+      let sx = 0, sy = 0, n = 0;
+      for (const p of pts) if ((p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 <= rad * rad) { sx += p[0]; sy += p[1]; n++; }
+      return n ? [sx / n, sy / n] : null;
+    };
+    const near = Math.ceil(15 / kmPx);
+    const c1 = centroid(now.pts, best, near);
+    const res = {
+      ready: true, none: false,
+      distKm: Math.sqrt(bd) * kmPx,
+      bearing: (Math.atan2(best[0], -best[1]) / RAD + 360) % 360,
+      speedKmh: null, moveDeg: null,
+    };
+    const prevIdx = OFFSETS.indexOf(15);
+    const far = Math.ceil(30 / kmPx);
+    const prev = collect(prevIdx, Math.round(c1[0]), Math.round(c1[1]), far);
+    if (prev.missing) return { ready: false };
+    const c0 = centroid(prev.pts, c1, far);
+    if (c0) {
+      const dx = c1[0] - c0[0], dy = c1[1] - c0[1];
+      const km = Math.hypot(dx, dy) * kmPx;
+      if (km < 40) {
+        res.speedKmh = km / 0.25;
+        res.moveDeg = (Math.atan2(dx, -dy) / RAD + 360) % 360;
+      }
+    }
+    return res;
   }
 
   // Render w x h cells. Returns {lines, pending, blocked}.

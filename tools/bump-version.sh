@@ -5,5 +5,5 @@ set -e
 NEW=$(date +%Y%m%d%H%M)
 OLD=$(grep -o 'main.js?v=[0-9]*' index.html | cut -d= -f2)
 [ -n "$OLD" ] || { echo "no version tag found"; exit 1; }
-sed -i "s/?v=$OLD/?v=$NEW/g" index.html js/*.js
+sed -i "s/?v=$OLD/?v=$NEW/g" index.html sw.js js/*.js
 echo "version $OLD -> $NEW"

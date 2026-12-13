@@ -1,12 +1,12 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16 } from './util.js?v=202612131302';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131302';
-import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=202612131302';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131302';
-import { settings } from './store.js?v=202612131302';
-import { CAT_ORDER } from './api.js?v=202612131302';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131318';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131318';
+import { icon, ICON_W, bigText, tempChart, precipBars, compass } from './ascii.js?v=202612131318';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131318';
+import { settings } from './store.js?v=202612131318';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131318';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -39,6 +39,21 @@ function beside(a, b, gap, w) {
   return res;
 }
 
+// ---------------------------------------------------------------- storm readout
+export function stormText(st) {
+  if (!st) return null;
+  if (st.blocked) return 'Storm scan unavailable';
+  const metric = settings.units === 'metric';
+  const dist = km => (metric ? `${Math.round(km)} km` : `${Math.round(km / 1.609344)} mi`);
+  if (st.none) return `No heavy rain within ${metric ? '97 km' : '60 mi'}`;
+  let t = st.distKm < 3 ? 'Heavy rain overhead' : `Heavy rain ${dist(st.distKm)} ${dir16(st.bearing)}`;
+  if (st.speedKmh != null) {
+    const sp = metric ? `${Math.round(st.speedKmh)} km/h` : `${Math.round(st.speedKmh / 1.609344)} mph`;
+    t += st.speedKmh < 5 ? ', nearly stationary' : `, moving ${dir8(st.moveDeg)} ${sp}`;
+  }
+  return t;
+}
+
 // ---------------------------------------------------------------- NOW
 export function now(state, w) {
   if (!state.loc) return needLoc(w);
@@ -56,6 +71,8 @@ export function now(state, w) {
   const lines = [...head(`Report EET-OBS-${o.station.id}:`, 'Current Conditions')];
   lines.push(...beside(ic, big, 2, w));
   lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
+  const storm = stormText(state.storm);
+  if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
   lines.push(blank());
   const LW = 13;
   const facts = [
@@ -167,6 +184,118 @@ export function week(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- METEOGRAM
+function bars(values, max, rows, full = '#', half = ':') {
+  const steps = rows * 2;
+  const lv = values.map(v => (v == null || v <= 0 ? 0 : Math.max(1, Math.round((Math.min(v, max) / max) * steps))));
+  const out = [];
+  for (let r = rows - 1; r >= 0; r--) out.push(lv.map(l => (l >= r * 2 + 2 ? full : l >= r * 2 + 1 ? half : ' ')).join(''));
+  return out;
+}
+
+export function meteo(state, w) {
+  if (!state.loc) return needLoc(w);
+  const g = state.grid;
+  const lines = [...head(`Report EET-GRID-${state.meta?.office || ''}:`, 'Seven-Day Meteogram')];
+  if (!g) return out([...lines, ...pending(state, 'grid', 'Meteogram', w)]);
+  const metric = settings.units === 'metric';
+  const PAD = 6;
+  const hpc = [1, 2, 3, 4, 6, 8, 12].find(x => Math.ceil(GRID_HOURS / x) <= w - PAD) || 12;
+  const n = Math.ceil(GRID_HOURS / hpc);
+  const agg = (arr, fn) => Array.from({ length: n }, (_, c) => {
+    const v = arr.slice(c * hpc, (c + 1) * hpc).filter(x => x != null);
+    return v.length ? fn(v) : null;
+  });
+  const mean = v => v.reduce((a, b) => a + b, 0) / v.length;
+  const max = v => Math.max(...v);
+  const sum = v => v.reduce((a, b) => a + b, 0);
+  const toT = c => (c == null ? null : metric ? c : c * 9 / 5 + 32);
+  const toS = k => (k == null ? null : metric ? k : k / 1.609344);
+  const label = (t, c = 'mid') => seg(String(t).padStart(PAD - 1) + ' ', c);
+  const row = (lab, str, c = 'hi', lc = 'mid') => [label(lab, lc), seg(str, c)];
+
+  // day axis
+  let axis = '', days = '';
+  for (let c = 0; c < n; c++) {
+    let mark = false;
+    for (let h = c * hpc; h < (c + 1) * hpc; h++) if (localHour(g.t0 + h * 3600e3) === 0) mark = true;
+    axis += mark ? '|' : '-';
+    if (mark) { const d = dayName(g.t0 + (c + 1) * hpc * 3600e3); if (days.length <= c) days = days.padEnd(c) + d; }
+  }
+  const axisLines = [[seg(' '.repeat(PAD)), seg(axis, 'line')], [seg(' '.repeat(PAD)), seg(days, 'mid')]];
+
+  // temperature and dew point
+  const T = agg(g.temp, mean).map(toT), D = agg(g.dew, mean).map(toT);
+  const all = [...T, ...D].filter(v => v != null);
+  const lo = Math.floor(Math.min(...all)), hi = Math.ceil(Math.max(...all));
+  const R = 8;
+  const pos = v => (v == null ? -1 : Math.round(((v - lo) / Math.max(1, hi - lo)) * (R - 1)));
+  lines.push(...wrap(`Temperature #   Dew point :   (${metric ? 'C' : 'F'}, ${hpc} hr/col)`, w, 'dim'));
+  for (let r = R - 1; r >= 0; r--) {
+    let str = '';
+    for (let c = 0; c < n; c++) str += pos(T[c]) === r ? '#' : pos(D[c]) === r ? ':' : ' ';
+    const lab = r === R - 1 ? `${hi}` : r === 0 ? `${lo}` : '';
+    lines.push(row(lab, str));
+  }
+  lines.push(...axisLines, blank());
+
+  // rain chance
+  lines.push(...wrap('Rain chance', w, 'dim'));
+  bars(agg(g.pop, max), 100, 4).forEach((s2, i, a) => lines.push(row(i === 0 ? '100%' : i === a.length - 1 ? '0%' : '', s2)));
+  lines.push(...axisLines, blank());
+
+  // amounts
+  const inch = mm => mm / 25.4;
+  const ramp = (v, steps) => (v <= 0.001 ? ' ' : steps.find(([t]) => v < t)?.[1] ?? '#');
+  const Q = agg(g.qpf, sum), Sn = agg(g.snow, sum);
+  const rainSteps = metric ? [[1, '.'], [2.5, ':'], [6, '-'], [12, '=']] : [[0.05, '.'], [0.1, ':'], [0.25, '-'], [0.5, '=']];
+  const snowSteps = metric ? [[10, '.'], [25, ':'], [50, '-'], [100, '=']] : [[0.5, '.'], [1, ':'], [2, '-'], [4, '=']];
+  const conv = v => (v == null ? 0 : metric ? v : inch(v));
+  lines.push(...wrap(`Precipitation amount (${metric ? 'mm' : 'in'}): . : - = # light to heavy`, w, 'dim'));
+  lines.push(row('Rain', Q.map(v => ramp(conv(v), rainSteps)).join('')));
+  const anySnow = Sn.some(v => v && v > 0);
+  if (anySnow) lines.push(row('Snow', Sn.map(v => ramp(conv(v) / (metric ? 1 : 1), snowSteps)).join('')));
+  lines.push(...axisLines);
+  // daily totals
+  const totals = {};
+  for (let h = 0; h < GRID_HOURS; h++) {
+    const t = g.t0 + h * 3600e3;
+    const key = dayName(t);
+    totals[key] = totals[key] || { rain: 0, snow: 0, order: h };
+    totals[key].rain += g.qpf[h] || 0;
+    totals[key].snow += g.snow[h] || 0;
+  }
+  const fmtAmt = mm => (metric ? `${mm.toFixed(1)}mm` : `${inch(mm).toFixed(2)}in`);
+  const tl = Object.entries(totals).sort((a, b) => a[1].order - b[1].order)
+    .map(([d, v]) => `${d} ${fmtAmt(v.rain)}${v.snow > 0 ? ` +${fmtAmt(v.snow)} snow` : ''}`);
+  lines.push(...wrap(tl.join('   '), w, 'mid'));
+  lines.push(blank());
+
+  // wind
+  const Wd = agg(g.wind, mean).map(toS), Gs = agg(g.gust, max).map(toS);
+  const wmax = Math.max(20, ...Gs.filter(v => v != null), ...Wd.filter(v => v != null));
+  const top = Math.ceil(wmax / 5) * 5;
+  lines.push(...wrap(`Wind #   Gusts :   (${metric ? 'km/h' : 'mph'})`, w, 'dim'));
+  const WR = 4;
+  for (let r = WR - 1; r >= 0; r--) {
+    let str = '';
+    for (let c = 0; c < n; c++) {
+      const lvl = (r + 0.5) / WR * top;
+      str += (Wd[c] ?? 0) >= lvl ? '#' : (Gs[c] ?? 0) >= lvl ? ':' : ' ';
+    }
+    lines.push(row(r === WR - 1 ? `${top}` : r === 0 ? '0' : '', str));
+  }
+  lines.push(...axisLines, blank());
+
+  // sky cover
+  const skyCh = v => (v == null ? ' ' : v < 12.5 ? ' ' : v < 37.5 ? '.' : v < 62.5 ? ':' : v < 87.5 ? '=' : '#');
+  lines.push(...wrap('Sky cover: clear . : = # overcast', w, 'dim'));
+  lines.push(row('Sky', agg(g.sky, mean).map(skyCh).join('')));
+  lines.push(...axisLines, blank());
+  lines.push(...wrap(`NWS gridded forecast, updated ${fmtDayTime(g.updated)}`, w, 'dim'));
+  return out(lines);
+}
+
 // ---------------------------------------------------------------- ALERTS
 export function alerts(state, w) {
   if (!state.loc) return needLoc(w);
@@ -175,7 +304,8 @@ export function alerts(state, w) {
   const checked = state.updated.alerts
     ? wrap(`Checked ${fmtTime(new Date(state.updated.alerts).toISOString(), true)}. Checks every 60 seconds while this page is open.`, w, 'dim')
     : [];
-  if (!state.alerts.length) return out([...lines, ...wrap('No active alerts for this location.', w), blank(), ...checked]);
+  const favSection = savedPlaces(state, w);
+  if (!state.alerts.length) return out([...lines, ...wrap('No active alerts for this location.', w), blank(), ...favSection, ...checked]);
   for (const a of state.alerts) {
     const key = `a${a.id}`;
     const isWarn = /Warning$/.test(a.event || '');
@@ -196,8 +326,35 @@ export function alerts(state, w) {
     }
     lines.push(blank());
   }
+  lines.push(...favSection);
   lines.push(...checked);
   return out(lines);
+}
+
+function savedPlaces(state, w) {
+  const list = state.favAlerts;
+  if (!list || !list.length) return [];
+  const lines = [[seg('Saved places', 'mid')]];
+  for (const { fav, alerts, error } of list) {
+    if (error) { lines.push(...wrap(`${fav.name}: check failed, retrying`, w, 'dim')); continue; }
+    if (!alerts.length) { lines.push(...wrap(`${fav.name}: no alerts`, w, 'dim')); continue; }
+    lines.push(...wrap(fav.name, w, 'hi'));
+    for (const a of alerts) {
+      const key = `f${a.id}`;
+      const open = state.open.has(key);
+      const act = `toggle:${key}`;
+      const isWarn = /Warning$/.test(a.event || '');
+      lines.push(...wrap(`  ${open ? '-' : '+'} ${a.event}, until ${fmtDayTime(a.ends || a.expires)}`, w, isWarn ? 'hi' : '', act));
+      if (open) {
+        const ind = ls => ls.map(l => [seg('    '), ...l]);
+        lines.push(...ind(wrap(a.headline || '', w - 4)));
+        if (a.instruction) lines.push(...ind(wrap(a.instruction, w - 4, 'hi')));
+        lines.push(...ind(wrap(a.description || '', w - 4, 'mid')));
+      }
+    }
+  }
+  lines.push(blank());
+  return lines;
 }
 
 // ---------------------------------------------------------------- AFD
@@ -337,6 +494,7 @@ export function help(state, w) {
     ['NOW', 'Current conditions'],
     ['HOURLY', 'Hourly forecast'],
     ['FORECAST', 'Seven-day forecast (also 7DAY)'],
+    ['METEO', 'Seven-day meteogram'],
     ['RADAR', 'Radar map'],
     ['ALERTS', 'Active watches, warnings, advisories'],
     ['AFD', 'Area forecast discussion'],
@@ -373,8 +531,13 @@ export function side(state) {
   add('');
   add(`Alerts ${state.alerts ? state.alerts.length : '--'}`);
   for (const a of (state.alerts || []).slice(0, 4)) add(a.event, /Warning$/.test(a.event) ? 'hi' : 'mid');
+  for (const f of state.favAlerts || []) {
+    for (const a of (f.alerts || []).filter(x => /Warning$/.test(x.event || ''))) add(`${a.event}, ${f.fav.name}`, 'hi');
+  }
   const d1 = state.spc?.days?.[0];
   add(`SPC day 1 ${d1 ? d1.cat || 'none' : '--'}`);
+  const st = stormText(state.storm);
+  if (st) add(st, state.storm.none || state.storm.blocked ? 'dim' : 'hi');
   add('');
   for (const p of (state.fc?.periods || []).slice(0, 10)) add(`${p.name} ${fmtFcTemp(p.temperature, p.temperatureUnit)}`);
   if (state.updated.obs) { add(''); add(`Updated ${fmtTime(new Date(state.updated.obs).toISOString())}`); }

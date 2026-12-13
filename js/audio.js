@@ -1,7 +1,7 @@
 // All sounds are synthesized with Web Audio; the repo ships no audio files.
 // Browsers (iOS in particular) keep audio locked until the first tap or key press.
 
-import { settings } from './store.js?v=202612131302';
+import { settings } from './store.js?v=202612131318';
 
 let ctx = null;
 let master = null;
@@ -71,6 +71,15 @@ export function watchChime() {
   const t = ctx.currentTime;
   tone(784, t, 0.35, 'triangle', 0.16);
   tone(587, t + 0.4, 0.55, 'triangle', 0.16);
+}
+
+// Warning at a saved place (not the current location): three falling notes.
+export function favChime() {
+  if (!ready()) return;
+  const t = ctx.currentTime;
+  tone(988, t, 0.18, 'triangle', 0.16);
+  tone(784, t + 0.22, 0.18, 'triangle', 0.16);
+  tone(659, t + 0.44, 0.4, 'triangle', 0.16);
 }
 
 // Warning alarm: an electromechanical-style horn in the temporal-three pattern

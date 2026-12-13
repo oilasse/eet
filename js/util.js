@@ -54,3 +54,17 @@ export function ago(iso) {
 export function clockNow() {
   return df({ hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date());
 }
+
+export function localHour(ms) {
+  return Number(df({ hour: '2-digit', hour12: false }).format(new Date(ms))) % 24;
+}
+
+export function dayName(ms) {
+  return df({ weekday: 'short' }).format(new Date(ms));
+}
+
+const DIRS8 = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+export function dir8(deg) {
+  if (deg == null || isNaN(deg)) return '';
+  return DIRS8[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
+}

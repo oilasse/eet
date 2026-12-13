@@ -11,11 +11,14 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
 - **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
 - **7-Day:** NWS period forecast; tap a period for the full text
+- **Meteo:** seven-day ASCII meteogram from the NWS gridded forecast: temperature and dew point, rain chance, rain/snow amounts with daily totals, wind and gusts, sky cover
 - **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength runs `. : - = + * # % @`, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
-- **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime.
+- **Nearest storm:** every 5 minutes the radar within 60 miles is scanned for heavy rain (about 40 dBZ and up); Now shows its distance, direction and estimated motion
+- **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime. Saved places are checked every 2 minutes too; a warning there plays a different chime, is logged, and is listed under Saved places, without taking over the screen.
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
 - **Loc:** device location or city/ZIP search, plus saved favorites
+- **Home-screen app:** in Safari, Share > Add to Home Screen. It opens full-screen, and opened offline it shows the last data with its time. (iPhone keeps a home-screen app's settings and favorites separate from Safari's.)
 - Command line, CRT effects, synthesized terminal sounds, US or metric units
 
 ## Commands
@@ -33,6 +36,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `RADAR ASCII` / `RADAR STANDARD` | Radar display |
 | `TEST ALARM` | Play the warning alarm |
 | `REFRESH` | Reload all data |
+| `METEO` | Seven-day meteogram |
 | `HELP` | Command list |
 
 On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands. PgUp/PgDn, the mouse wheel or dragging scrolls a panel. Every bracketed `[ BUTTON ]` can be clicked or tapped.
@@ -86,6 +90,8 @@ js/text.js         wrapping, tables, buttons
 js/panels.js       panel content as text lines
 js/asciiradar.js   ASCII radar (samples radar tiles into character cells)
 js/radar.js        standard Leaflet radar map
+sw.js              offline support for the home-screen app
+manifest.webmanifest  home-screen app name and icons
 js/api.js          data sources
 js/ascii.js        ASCII icons, block font, charts, compass, logo
 js/audio.js        Web Audio keyclicks, chime, alarm

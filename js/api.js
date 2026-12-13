@@ -5,7 +5,7 @@
 //   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
 //   geocoding-api.open-meteo.com  place and ZIP search
 
-import { sleep } from './util.js?v=202612131302';
+import { sleep } from './util.js?v=202612131318';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -48,6 +48,7 @@ export async function getPoint(lat, lon) {
     gridY: p.gridY,
     forecastUrl: p.forecast,
     hourlyUrl: p.forecastHourly,
+    gridUrl: p.forecastGridData,
     stationsUrl: p.observationStations,
     city: rel.city || '',
     state: rel.state || '',
@@ -87,6 +88,52 @@ export async function getObservation(stations) {
 export async function getForecast(url) {
   const j = await getJSON(url, { retries: 2 });
   return { updated: j.properties.updateTime || j.properties.updated, periods: j.properties.periods || [] };
+}
+
+// ISO 8601 duration (P1DT6H, PT1H) in hours
+function durHours(s) {
+  const m = /P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?)?/.exec(s || '');
+  return m ? (+m[1] || 0) * 24 + (+m[2] || 0) + (+m[3] || 0) / 60 : 1;
+}
+
+// Raw gridpoint forecast, expanded to 168 hourly values from the current hour.
+// Units out: temperatures degC, speeds km/h, amounts mm, percentages 0-100.
+export const GRID_HOURS = 168;
+export async function getGrid(url) {
+  const j = await getJSON(url, { retries: 2 });
+  const p = j.properties;
+  const t0 = new Date();
+  t0.setMinutes(0, 0, 0);
+  const base = t0.getTime();
+  const series = (name, sum = false) => {
+    const arr = new Array(GRID_HOURS).fill(null);
+    const q = p[name];
+    if (!q?.values) return arr;
+    const f = /degF/.test(q.uom || '') ? v => (v - 32) * 5 / 9 : /m_s-1/.test(q.uom || '') ? v => v * 3.6 : v => v;
+    for (const v of q.values) {
+      const [ts, dur] = v.validTime.split('/');
+      const h = Math.max(1, Math.round(durHours(dur)));
+      const s0 = Math.round((new Date(ts).getTime() - base) / 3600e3);
+      for (let i = 0; i < h; i++) {
+        const idx = s0 + i;
+        if (idx < 0 || idx >= GRID_HOURS || v.value == null) continue;
+        arr[idx] = sum ? f(v.value) / h : f(v.value);
+      }
+    }
+    return arr;
+  };
+  return {
+    updated: p.updateTime,
+    t0: base,
+    temp: series('temperature'),
+    dew: series('dewpoint'),
+    pop: series('probabilityOfPrecipitation'),
+    qpf: series('quantitativePrecipitation', true),
+    snow: series('snowfallAmount', true),
+    wind: series('windSpeed'),
+    gust: series('windGust'),
+    sky: series('skyCover'),
+  };
 }
 
 export async function getAlertsPoint(lat, lon) {
