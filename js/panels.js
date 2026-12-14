@@ -1,16 +1,16 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612141316';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612141316';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612141316';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612141316';
-import { settings } from './store.js?v=202612141316';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612141316';
-import { outlookText } from './nowcast.js?v=202612141316';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612141316';
-import * as push from './push.js?v=202612141316';
-export { modelsPanel } from './models.js?v=202612141316';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612141343';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612141343';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612141343';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612141343';
+import { settings } from './store.js?v=202612141343';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612141343';
+import { outlookText } from './nowcast.js?v=202612141343';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612141343';
+import * as push from './push.js?v=202612141343';
+export { modelsPanel } from './models.js?v=202612141343';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -58,6 +58,16 @@ export function stormText(st) {
   return t;
 }
 
+// ---------------------------------------------------------------- lightning readout
+export function ltgText(l) {
+  if (!l) return null;
+  if (!l.nearest) return `No lightning within ${settings.units === 'metric' ? '48 km' : '30 mi'}`;
+  const metric = settings.units === 'metric';
+  const d = metric ? `${Math.round(l.nearest.mi * 1.609344)} km` : `${Math.round(l.nearest.mi)} mi`;
+  const where = l.nearest.mi < 1 ? 'Lightning overhead' : `Lightning ${d} ${dir16(l.nearest.bearing)}`;
+  return `${where}, ${l.count30} flash${l.count30 === 1 ? '' : 'es'} in 15 min`;
+}
+
 // ---------------------------------------------------------------- NOW
 export function now(state, w) {
   if (!state.loc) return needLoc(w);
@@ -79,6 +89,8 @@ export function now(state, w) {
   if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
   const ol = outlookText(state.outlook);
   if (ol) lines.push(...wrap(`${ol} (radar projection)`, w, /No rain/.test(ol) ? 'mid' : 'hi'));
+  const lt = ltgText(state.ltg);
+  if (lt) lines.push(...wrap(lt, w, state.ltg.nearest ? (state.ltg.nearest.mi <= 10 ? 'inv' : 'hi') : 'mid'));
   lines.push(blank());
   const LW = 13;
   const facts = [
@@ -789,7 +801,8 @@ export function sys(state, w) {
     lines.push(blank());
     const tt = (k, label) => btn(`${label} ${ps.types[k] !== false ? 'ON' : 'OFF'}`, `cmd:PUSH TYPE ${k} ${ps.types[k] !== false ? 'OFF' : 'ON'}`, ps.types[k] !== false);
     lines.push(...wrap('Alert types', w, 'dim'));
-    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON')], w));
+    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON'), tt('lightning', 'LIGHTNING')], w));
+    lines.push(...flow([seg('Lightning within', 'dim'), ...[10, 20, 30].map(mi => btn(`${mi} MI`, `cmd:PUSH LIGHTNING ${mi}`, ps.ltgMi === mi))], w));
     lines.push(...wrap('Places', w, 'dim'));
     lines.push(...wrap(state.home ? `H  ${state.home.name} (always)` : `Current location (no home set): ${state.loc ? state.loc.name : 'none'}`, w));
     state.favs.forEach((f, i) => {
@@ -844,6 +857,7 @@ export function help(state, w) {
     ['HOME NAME <name>', 'Rename home'],
     ['PUSH ON|OFF|TEST', 'Push notifications on this device'],
     ['PUSH QUIET 22:00 07:00', 'Quiet hours for non-warning pushes'],
+    ['PUSH LIGHTNING 10|20|30', 'Lightning push distance (miles)'],
     ['BRIEF', 'Morning brief'],
     ['BRIEF ON|OFF|TEST', 'Morning brief push; TEST sends it now'],
     ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],

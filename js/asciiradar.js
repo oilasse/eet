@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612141316';
+import { seg } from './text.js?v=202612141343';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -149,6 +149,12 @@ export class AsciiRadar {
 
   setPlaces(list) {
     this.places = list.map(p => { const [X, Y] = merc(p.lat, p.lon); return { ...p, X, Y }; });
+    this.changed();
+  }
+
+  // lightning flashes [{lat, lon, age}] -> drawn as '*', newest brightest
+  setLightning(list) {
+    this.ltg = (list || []).map(f => { const [X, Y] = merc(f.lat, f.lon); return { X, Y, age: f.age }; });
     this.changed();
   }
 
@@ -362,6 +368,17 @@ export class AsciiRadar {
         this.raster((p[i][0] - x0) / cw, (p[i][1] - y0) / chh, (p[i + 1][0] - x0) / cw, (p[i + 1][1] - y0) / chh, w, h, (r, c) => {
           cl[r][c] = ring.tor ? 'inv' : 'invd';
         });
+      }
+    }
+
+    // lightning, oldest first so the newest flash in a cell wins
+    if (this.ltg && this.ltg.length) {
+      const vx1 = x0 + w * cw, vy1 = y0 + h * chh;
+      const list = this.ltg.filter(f => f.X >= x0 && f.X < vx1 && f.Y >= y0 && f.Y < vy1).sort((a, b) => b.age - a.age);
+      for (const f of list) {
+        const c = Math.floor((f.X - x0) / cw), r = Math.floor((f.Y - y0) / chh);
+        ch[r][c] = '*';
+        cl[r][c] = f.age < 5 ? 'ltg' : f.age < 10 ? 'ltg2' : 'ltg3';
       }
     }
 

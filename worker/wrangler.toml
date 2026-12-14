@@ -13,3 +13,12 @@ id = "__KV_ID__"
 
 [vars]
 ALLOWED_ORIGINS = "https://oilasse.github.io"
+
+# Lightning collector (GOES GLM). One SQLite-backed Durable Object, which the free plan allows.
+[[durable_objects.bindings]]
+name = "LTG"
+class_name = "Lightning"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Lightning"]

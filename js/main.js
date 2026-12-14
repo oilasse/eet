@@ -1,17 +1,18 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612141316';
-import { load, save, settings, saveSettings } from './store.js?v=202612141316';
-import * as api from './api.js?v=202612141316';
-import * as P from './panels.js?v=202612141316';
-import * as audio from './audio.js?v=202612141316';
-import { pressureNum, fmtTempC } from './units.js?v=202612141316';
-import { Grid, Screen } from './grid.js?v=202612141316';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141316';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141316';
-import { stormText } from './panels.js?v=202612141316';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141316';
-import * as std from './radar.js?v=202612141316';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141316';
-import * as push from './push.js?v=202612141316';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141343';
+import { load, save, settings, saveSettings } from './store.js?v=202612141343';
+import * as api from './api.js?v=202612141343';
+import * as P from './panels.js?v=202612141343';
+import * as audio from './audio.js?v=202612141343';
+import { pressureNum, fmtTempC } from './units.js?v=202612141343';
+import { Grid, Screen } from './grid.js?v=202612141343';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141343';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141343';
+import { stormText, ltgText } from './panels.js?v=202612141343';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141343';
+import * as std from './radar.js?v=202612141343';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141343';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141343';
+import * as push from './push.js?v=202612141343';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -24,7 +25,7 @@ const state = {
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
   grid: null, storm: null, favAlerts: null, outlook: null,
   mcompare: null, mens: {}, msnd: {},
-  brief: null, hwo: null, national: null,
+  brief: null, hwo: null, national: null, ltg: null, ltgAll: null,
   models: Object.assign({ view: 'compare', ens: 'gefs', snd: 'gfs' }, load('models', {}), { hourOff: 0 }),
   errors: {}, updated: {}, ok: {},
   panel: 'now',
@@ -45,7 +46,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -314,14 +315,16 @@ function drawRadar(G) {
       [seg('X', 'inv'), seg(' you', 'dim')],
       [seg('H', 'inv'), seg(' home', 'dim')],
       [seg('  ', 'inv'), seg(' warning', 'dim')],
+      [seg('*', 'ltg'), seg(' lightning', 'dim')],
     ]
     : ascii_
     ? [
       ...LEVELS.map(([c, name], i) => [seg(c, i === 0 ? 'mid' : i === 1 ? '' : 'hi'), seg(` ${name}`, 'dim')]),
       [seg('X', 'inv'), seg(' you', 'dim')],
       [seg('  ', 'inv'), seg(' warning', 'dim')],
+      [seg('*', 'ltg'), seg(' lightning', 'dim')],
     ]
-    : [[seg('Standard map. Drag and pinch inside the map.', 'dim')]];
+    : [[seg('Standard map. Drag and pinch inside the map.', 'dim')], [seg('*', 'ltg'), seg(' lightning, last 15 min', 'dim')]];
   const legendLines = [];
   let cur = [], cl = 0;
   for (const it of legendItems) {
@@ -498,12 +501,14 @@ function drawClock(G) {
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
   if (st && state.storm && !state.storm.none && !state.storm.blocked) info.push([seg(st, 'hi')]);
+  if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
   const infoLines = width => info.flatMap(ln => wrap(ln.map(x => x.t).join(''), width, ln[0].c));
+  const tick_ = tickerText();
   const side = Math.max(cp.s.length + 1, cp.ampm.length) + 2;
   let scale = 1;
   for (const s of [3, 2]) {
     const w = bigText(time)[0].length * s + side;
-    if (w <= cols - 4 && 5 * s + infoLines(cols - 4).length + 4 <= rows) { scale = s; break; }
+    if (w <= cols - 4 && 5 * s + infoLines(cols - 4).length + 4 + (tick_ ? 3 : 0) <= rows) { scale = s; break; }
   }
   const big = bigTextScaled(time, scale);
   const bw = big[0].length + side;
@@ -512,7 +517,7 @@ function drawClock(G) {
   // burn-in drift: move a few cells each minute
   const m = Number(cp.m);
   const dx = (m % 5) - 2, dy = (Math.floor(m / 5) % 3) - 1;
-  const top = Math.max(1, Math.floor((rows - blockH) / 2) + dy);
+  const top = Math.max(1, Math.floor((rows - (tick_ ? 3 : 0) - blockH) / 2) + dy);
   const left = Math.max(1, Math.floor((cols - bw) / 2) + dx);
   big.forEach((row, i) => G.put(top + i, left, row, 'hi'));
   G.put(top, left + big[0].length + 2, `:${cp.s}`, 'mid');
@@ -521,10 +526,37 @@ function drawClock(G) {
     const w = len(ln);
     G.line(top + big.length + 2 + i, Math.max(2, Math.floor((cols - w) / 2) + dx), ln, w);
   });
+  // brief ticker along the bottom; slower at night
+  if (tick_) {
+    const tw = cols - 4;
+    const text = `${tick_}     ***     `;
+    const step = night ? 600 : 220;
+    const off = Math.floor(Date.now() / step) % text.length;
+    const shown = (text + text).slice(off, off + tw).padEnd(tw);
+    G.put(rows - 2, 2, shown, night ? 'mid' : '');
+  }
   if (Date.now() < exitUntil) {
     const label = '[ EXIT CLOCK ]';
-    G.put(rows - 2, Math.floor((cols - label.length) / 2), label, 'inv', 'clockexit');
+    G.put(rows - (tick_ ? 4 : 2), Math.floor((cols - label.length) / 2), label, 'inv', 'clockexit');
   }
+}
+
+// Morning brief line before noon, afternoon line after (local time at the location).
+function tickerText() {
+  if (!state.fc) return '';
+  const metric = settings.units === 'metric';
+  const temp = f => (f == null ? '--' : metric ? Math.round(((f - 32) * 5) / 9) : f);
+  const unit = metric ? 'C' : 'F';
+  const fmt = iso => fmtTime(iso).replace(':00', '');
+  const alerts = state.alerts || [];
+  const spc1 = state.spc?.days?.[0]?.cat;
+  if (localHour(Date.now()) < 12) {
+    return briefLine({
+      dateLabel: dateLine(), o: dayOutlook(state.fc.periods, state.hourly?.periods), alerts, spc1,
+      ero1: state.brief?.ero?.[0]?.cat || null, nat: state.national, fmtTime: fmt, temp, unit,
+    });
+  }
+  return afternoonLine({ periods: state.fc.periods, hourly: state.hourly?.periods, alerts, spc1, fmtTime: fmt, temp, unit });
 }
 
 // ------------------------------------------------------------------ navigation
@@ -812,6 +844,12 @@ const jobs = {
   async brief() { state.brief = await api.getBriefLocal(state.loc.lat, state.loc.lon); },
   async hwo() { state.hwo = await api.getHWO(state.meta.office, state.meta.zone); },
   async national() { state.national = await api.getNational(push.serverUrl()); },
+  async ltg() { state.ltg = await api.getLightning(push.serverUrl(), state.loc.lat, state.loc.lon); },
+  async ltgAll() {
+    state.ltgAll = await api.getLightningAll(push.serverUrl());
+    radar.setLightning(state.ltgAll.flashes);
+    std.setLightning(state.ltgAll.flashes);
+  },
   async favAlerts() {
     const list = [];
     for (const fav of otherFavs()) {
@@ -872,7 +910,7 @@ function pushBody() {
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* keep UTC */ }
   const bp = state.home || state.loc;
   const brief = { on: !!settings.brief.on, time: settings.brief.time, units: settings.units, place: bp ? { name: bp.name, lat: bp.lat, lon: bp.lon } : null };
-  return { places, types: ps.types, quiet: ps.quiet, tz, brief };
+  return { places, types: ps.types, quiet: ps.quiet, ltgMi: ps.ltgMi, tz, brief };
 }
 
 // BRIEF ON|OFF, BRIEF TIME hh:mm, BRIEF TEST
@@ -968,7 +1006,7 @@ async function pushCommand(A, arg) {
     try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`); } catch (e) { log(`Test push failed: ${e.message}`); }
     return;
   }
-  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP)\s+(ON|OFF)$/.exec(A);
+  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP|LIGHTNING)\s+(ON|OFF)$/.exec(A);
   if (m) { ps.types[m[1].toLowerCase()] = m[2] === 'ON'; return savePush(); }
   m = /^PLACE\s+(\d+)\s+(ON|OFF)$/.exec(A);
   if (m) {
@@ -977,6 +1015,8 @@ async function pushCommand(A, arg) {
     if (m[2] === 'ON') ps.places[placeKey(f)] = true; else delete ps.places[placeKey(f)];
     return savePush();
   }
+  m = /^LIGHTNING\s+(10|20|30)$/.exec(A);
+  if (m) { ps.ltgMi = +m[1]; ps.types.lightning = true; log(`Lightning push within ${m[1]} mi`); return savePush(); }
   m = /^QUIET\s+(ON|OFF)$/.exec(A);
   if (m) { ps.quiet.on = m[1] === 'ON'; return savePush(); }
   m = /^QUIET\s+(\d{1,2}):?(\d{2})\s+(\d{1,2}):?(\d{2})$/.exec(A);
@@ -994,7 +1034,7 @@ async function pushCommand(A, arg) {
     log(`Push server set: ${settings.pushServer}`);
     return invalidate();
   }
-  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip> ON|OFF, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
+  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip|lightning> ON|OFF, PUSH LIGHTNING 10|20|30, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
   show('sys');
 }
 
@@ -1089,7 +1129,11 @@ async function tick(force = false) {
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
     if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
-    if ((key === 'brief' || key === 'hwo' || key === 'national') && state.panel !== 'brief') continue;
+    if (key === 'hwo' && state.panel !== 'brief') continue;
+    if ((key === 'brief' || key === 'national') && state.panel !== 'brief' && !clockOn) continue;
+    if (key === 'ltg' && !(clockOn || state.panel === 'now')) continue;
+    if (key === 'ltgAll' && state.panel !== 'radar') continue;
+    if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
     const wait = state.errors[key] ? Math.min(EVERY[key], 60e3) : EVERY[key];
@@ -1102,7 +1146,7 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, hist: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, brief: null, hwo: null, errors: {}, updated: {}, ok: {}, scroll: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, hist: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, brief: null, hwo: null, ltg: null, errors: {}, updated: {}, ok: {}, scroll: {} });
   centeredFor = null;
   if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);

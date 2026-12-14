@@ -25,9 +25,11 @@ export const settings = Object.assign(
   load('settings', {})
 );
 settings.push = Object.assign(
-  { on: false, types: { warnings: true, watches: true, arrival: true, precip: true }, places: {}, quiet: { on: false, start: '22:00', end: '07:00' } },
+  { on: false, types: { warnings: true, watches: true, arrival: true, precip: true, lightning: true }, places: {}, quiet: { on: false, start: '22:00', end: '07:00' }, ltgMi: 10 },
   settings.push || {}
 );
+if (settings.push.types.lightning === undefined) settings.push.types.lightning = true;
+if (![10, 20, 30].includes(settings.push.ltgMi)) settings.push.ltgMi = 10;
 
 settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});
 

@@ -9,6 +9,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 ## Features
 
 - **Brief:** a morning rundown on one screen: active alerts, a one-line summary, the next 4 days with rain bars, SPC Day 1-3 and Day 4-8 risk and WPC excessive-rainfall risk at your point, your NWS office's Hazardous Weather Outlook, the tropics (NHC storms and outlook areas for the Atlantic and East Pacific, JTWC warnings), and a CONUS summary: SPC risk by state, active tornado and severe thunderstorm watches, and WPC flood risk. National and tropical data come through the push server, since those sources don't allow requests from a web page. With push on, the brief can also arrive as a notification each morning at a time set in SYS; tapping it opens BRIEF.
+- **Lightning:** flashes from the GOES-East Geostationary Lightning Mapper, collected every 20 seconds by the push server. NOW and the clock show the nearest flash within 30 miles and the 15-minute count; both radar modes draw every flash of the last 15 minutes as `*` (newest brightest); push can alert when lightning comes within 10, 20 or 30 miles, again only after 30 minutes without any.
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
 - **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
 - **7-Day:** NWS period forecast; tap a period for the full text
@@ -21,7 +22,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
 - **Loc:** device location or city/ZIP search, plus saved favorites
-- **Clock:** a bedside clock in big block digits with seconds, date, conditions, the next 6 hours and any nearby rain. Dims to dark amber between sunset and sunrise, keeps the screen awake where the browser allows it, drifts a few cells each minute to avoid burn-in, silences watch chimes (warnings still take over), and reopens in clock mode if it was left on. Tap to show `[ EXIT CLOCK ]`.
+- **Clock:** a bedside clock in big block digits with seconds, date, conditions, the next 6 hours, any nearby rain and lightning, and a ticker along the bottom: the morning brief line until noon, then the rest of today and tonight. Dims to dark amber between sunset and sunrise, keeps the screen awake where the browser allows it, drifts a few cells each minute to avoid burn-in, silences watch chimes (warnings still take over), and reopens in clock mode if it was left on. Tap to show `[ EXIT CLOCK ]`.
 - **Home and favorites:** set a home (`SET HOME`); EET opens there, the clock uses it, and push always covers it. Rename places with `FAV NAME <n> <name>`. Home (`H`) and favorites (`1`-`9`) are marked on both radar modes.
 - **Station history:** the past 24 hours from your station at the top of METEO: temperature and dew point, pressure, wind and gusts, hourly rain, and a summary.
 - **True-color radar:** `[ COLOR ]` on the radar switches both modes to the standard reflectivity colors; ASCII mode draws solid colored blocks.
@@ -54,6 +55,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `FAV NAME <n> <name>` / `FAV HOME <n>` | Rename a favorite / make it home |
 | `PUSH ON` / `OFF` / `TEST` | Push notifications on this device |
 | `PUSH QUIET 22:00 07:00` | Quiet hours |
+| `PUSH LIGHTNING 10` / `20` / `30` | Lightning push distance in miles |
 | `PUSH SERVER <url>` | Push server address |
 | `HELP` | Command list |
 
@@ -77,6 +79,7 @@ On a desktop, typing anywhere goes to the command line, and the up and down arro
 | [Open-Meteo](https://open-meteo.com/) forecast and ensemble APIs | Model comparison, ensembles, sounding profiles (free for non-commercial use) |
 | [NWS GIS](https://mapservices.weather.noaa.gov/vector/rest/services/hazards/wpc_precip_hazards/MapServer) | WPC excessive rainfall outlooks |
 | [NHC](https://www.nhc.noaa.gov/) | Active storms and Tropical Weather Outlooks (via the push server) |
+| [NOAA GOES-R GLM](https://registry.opendata.aws/noaa-goes/) (AWS open data) | Lightning flashes (read by the push server) |
 | [JTWC](https://www.metoc.navy.mil/jtwc/jtwc.html) | Western Pacific, Indian Ocean and Southern Hemisphere warnings (via the push server) |
 
 ## Running locally

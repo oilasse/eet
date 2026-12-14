@@ -68,6 +68,34 @@ export function conusSummary(nat) {
   return `CONUS D1 ${d1.max}: ${top.slice(0, 5).join(' ')}${top.length > 5 ? ' +' : ''}.`;
 }
 
+// After noon: the rest of today (until local midnight) and tonight.
+export function afternoonLine({ periods, hourly, alerts = [], spc1, fmtTime, temp, unit = 'F', now = Date.now() }) {
+  const s = [];
+  const live = alerts.filter(a => a.messageType !== 'Cancel');
+  if (live.length) s.push(live.slice(0, 2).map(a => `${a.event}${a.ends || a.expires ? ` until ${fmtTime(a.ends || a.expires)}` : ''}`).join('; ') + (live.length > 2 ? ` (+${live.length - 2} more)` : '') + '.');
+  const hrs = (hourly || []).filter(h => Date.parse(h.endTime) > now);
+  const today = hrs.length ? hrs.filter(h => h.startTime.slice(0, 10) === hrs[0].startTime.slice(0, 10)) : [];
+  if (today.length) {
+    const pop = Math.max(...today.map(h => h.probabilityOfPrecipitation?.value ?? 0));
+    if (pop >= 20) {
+      const wet = today.filter(h => (h.probabilityOfPrecipitation?.value ?? 0) >= 20);
+      const peak = today.find(h => (h.probabilityOfPrecipitation?.value ?? 0) === pop);
+      const first = wet[0], last = wet[wet.length - 1];
+      const startsNow = Date.parse(first.startTime) <= now + 30 * 60e3;
+      const end = fmtTime(last.endTime);
+      const when = startsNow ? `until ${end}` : `${fmtTime(first.startTime)}-${end}`;
+      s.push(`Rest of today: ${precipKind(peak.shortForecast)} ${pop}% ${when}.`);
+    } else {
+      s.push('Rest of today: rain under 20%.');
+    }
+  }
+  if (spc1 && CAT_RANK[spc1]) s.push(`SPC D1 ${spc1}.`);
+  const ps = periods || [];
+  const night = ps[0] && !ps[0].isDaytime ? ps[0] : ps[1] && !ps[1].isDaytime ? ps[1] : null;
+  if (night) s.push(`${night.name}: low ${temp(night.temperature)}${unit}, ${String(night.shortForecast || '').toLowerCase()}${(night.probabilityOfPrecipitation?.value ?? 0) >= 20 ? ` (${night.probabilityOfPrecipitation.value}%)` : ''}.`);
+  return s.join(' ');
+}
+
 // o: dayOutlook(); fmtTime: ms|iso -> "3 PM"; temp: degrees F -> number in display units
 export function briefLine({ dateLabel, o, alerts = [], spc1, ero1, nat, fmtTime, temp, unit = 'F' }) {
   const s = [];

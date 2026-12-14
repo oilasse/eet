@@ -3,9 +3,9 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612141316';
-import { esc, fmtTime } from './util.js?v=202612141316';
-import { getSPCPolygons } from './api.js?v=202612141316';
+import { settings } from './store.js?v=202612141343';
+import { esc, fmtTime } from './util.js?v=202612141343';
+import { getSPCPolygons } from './api.js?v=202612141343';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -137,8 +137,53 @@ export function initRadar(container) {
   map.createPane('warn').style.zIndex = 450;
   map.setView([39, -97], 4);
   setPlaces(places);
+  if (ltgData.length) setLightning(ltgData);
+  map.attributionControl.addAttribution('Lightning: NOAA GOES GLM');
   loadBoundaries().catch(() => {});
   buildFrames();
+}
+
+// lightning: one canvas layer of small marks, newest brightest
+let ltgLayer = null;
+let ltgData = [];
+const LtgCanvas = () => L.Layer.extend({
+  onAdd(m) {
+    this._c = L.DomUtil.create('canvas', 'eet-ltg');
+    this._c.style.position = 'absolute';
+    this._c.style.pointerEvents = 'none';
+    m.getPane('warn').appendChild(this._c);
+    m.on('moveend zoomend resize viewreset', this._draw, this);
+    this._draw();
+  },
+  onRemove(m) { m.off('moveend zoomend resize viewreset', this._draw, this); this._c.remove(); },
+  _draw() {
+    const m = this._map;
+    if (!m) return;
+    const size = m.getSize();
+    const tl = m.containerPointToLayerPoint([0, 0]);
+    L.DomUtil.setPosition(this._c, tl);
+    const dpr = window.devicePixelRatio || 1;
+    this._c.width = size.x * dpr; this._c.height = size.y * dpr;
+    this._c.style.width = `${size.x}px`; this._c.style.height = `${size.y}px`;
+    const g = this._c.getContext('2d');
+    g.scale(dpr, dpr);
+    const b = m.getBounds().pad(0.05);
+    const list = ltgData.filter(f => b.contains([f.lat, f.lon])).sort((a, z) => z.age - a.age);
+    for (const f of list) {
+      const p = m.latLngToContainerPoint([f.lat, f.lon]);
+      g.fillStyle = f.age < 5 ? '#fff6d8' : f.age < 10 ? '#e6c464' : '#8a6a22';
+      const s = f.age < 5 ? 3 : 2;
+      g.fillRect(p.x - s / 2 - 0.5, p.y - 0.5, s + 1, 1);
+      g.fillRect(p.x - 0.5, p.y - s / 2 - 0.5, 1, s + 1);
+    }
+  },
+});
+
+export function setLightning(list) {
+  ltgData = list || [];
+  if (!map) return;
+  if (!ltgLayer) { ltgLayer = new (LtgCanvas())(); ltgLayer.addTo(map); }
+  else ltgLayer._draw();
 }
 
 let placeLayer = null;

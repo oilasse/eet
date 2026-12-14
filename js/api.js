@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612141316';
+import { sleep } from './util.js?v=202612141343';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -333,6 +333,26 @@ export async function getBriefLocal(lat, lon) {
     d3: { any: probs(p3) },
     d48, ero,
   };
+}
+
+// Lightning from the push server (GOES GLM). Summary near a point, or every flash of the
+// last 15 minutes as {lat, lon, age} (age in minutes).
+export async function getLightning(server, lat, lon) {
+  if (!server) throw new Error('no push server set');
+  return getJSON(`${server}/lightning?lat=${r4(lat)}&lon=${r4(lon)}`);
+}
+
+export async function getLightningAll(server) {
+  if (!server) throw new Error('no push server set');
+  const r = await fetch(`${server}/lightning.bin`);
+  if (!r.ok) throw new HttpError(r.status, `${server}/lightning.bin`);
+  const dv = new DataView(await r.arrayBuffer());
+  const n = dv.getUint32(0, true);
+  const out = new Array(n);
+  for (let i = 0; i < n; i++) {
+    out[i] = { lat: dv.getInt16(8 + i * 4, true) / 100, lon: dv.getInt16(10 + i * 4, true) / 100, age: dv.getUint8(8 + n * 4 + i) };
+  }
+  return { updated: dv.getUint32(4, true) * 1000, flashes: out };
 }
 
 export async function getNational(server) {

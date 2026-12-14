@@ -6,6 +6,8 @@
 //        POST /test          send a test notification
 //        GET /brief          national + tropical data for the BRIEF panel (cached 10 minutes)
 //        POST /brief-test    send this device's morning brief now
+//        GET /lightning      nearest GOES lightning within 30 mi of ?lat=&lon=
+//        GET /lightning.bin  all flashes of the last 15 minutes (for the radar)
 // Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
 //        check 15-minute model precipitation for "rain/snow soon"; once a day at each
 //        subscription's chosen time, send the morning brief.
@@ -15,11 +17,14 @@
 
 import { generateVapid, sendPush } from './webpush.js';
 import { national, briefDue, briefPush } from './brief.js';
+export { Lightning } from './lightning.js';
 
 const UA = 'EET push server (github.com/oilasse/eet)';
 const SUBJECT = 'https://github.com/oilasse/eet';
 const MAX_PLACES = 10;
 const DAY = 86400e3;
+const LTG_MI = [10, 20, 30];
+const ltgStub = env => env.LTG.get(env.LTG.idFromName('glm'));
 
 // ------------------------------------------------------------------ helpers
 function cors(req, env) {
@@ -189,6 +194,27 @@ export async function runChecks(env, now = Date.now()) {
   const precip = new Map();
   if (doPrecip) await Promise.all(list.map(async p => { try { precip.set(pkey(p), await soonPrecip(p)); } catch { /* skip */ } }));
 
+  // lightning near each place, at each subscription's alert distance
+  const ltgPts = [];
+  const ltgIdx = new Map();
+  if (env.LTG) {
+    for (const { rec } of records) {
+      if (!rec.types?.lightning) continue;
+      const mi = LTG_MI.includes(rec.ltgMi) ? rec.ltgMi : 10;
+      for (const p of rec.places || []) {
+        const k = `${pkey(p)}|${mi}`;
+        if (!ltgIdx.has(k)) { ltgIdx.set(k, ltgPts.length); ltgPts.push({ lat: p.lat, lon: p.lon, mi }); }
+      }
+    }
+  }
+  let ltg = null;
+  if (env.LTG) {
+    try {
+      const r = await ltgStub(env).fetch(ltgPts.length ? 'https://do/near' : 'https://do/ping', ltgPts.length ? { method: 'POST', body: JSON.stringify({ points: ltgPts }) } : {});
+      if (ltgPts.length && r.ok) ltg = (await r.json()).points;
+    } catch { /* lightning is best effort */ }
+  }
+
   let sent = 0;
   for (const { key, rec } of records) {
     let changed = false;
@@ -231,6 +257,16 @@ export async function runChecks(env, now = Date.now()) {
             : { body: `Until ${localTime(Date.parse(a.ends || a.expires), rec.tz)}` };
           await send({ title: `${a.event} - ${place.name}`, body, tag: a.id.slice(-60), renotify: true, sticky: isWarn });
           rec.sent[id] = now; changed = true;
+        }
+        if (ltg && types.lightning && !quiet) {
+          const mi = LTG_MI.includes(rec.ltgMi) ? rec.ltgMi : 10;
+          const n = ltg[ltgIdx.get(`${k}|${mi}`)];
+          rec.ltg = rec.ltg || {};
+          if (n && n.newest && now - n.newest <= 6 * 60e3 && !(rec.ltg[k] >= n.start)) {
+            const where = n.mi != null ? `${n.mi} mi ${compass(n.bearing)}` : `within ${mi} mi`;
+            await send({ title: `Lightning ${where} - ${place.name}`, body: `${n.count} flash${n.count === 1 ? '' : 'es'} within ${mi} mi in the last 15 min`, tag: `ltg-${k}`, renotify: true });
+            rec.ltg[k] = now; changed = true;
+          }
         }
         if (doPrecip && types.precip && !quiet) {
           const s = precipSoon(precip.get(k), now);
@@ -286,6 +322,12 @@ export default {
         const v = await getVapid(env);
         return json({ publicKey: v.publicKey }, 200, headers);
       }
+      if ((url.pathname === '/lightning' || url.pathname === '/lightning.bin') && req.method === 'GET') {
+        if (!env.LTG) return json({ error: 'lightning not configured' }, 503, headers);
+        const target = url.pathname === '/lightning' ? `https://do/summary${url.search}` : 'https://do/bin';
+        const r = await ltgStub(env).fetch(target);
+        return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=30' } });
+      }
       if (url.pathname === '/brief' && req.method === 'GET') {
         return json(await national(env), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
       }
@@ -304,7 +346,10 @@ export default {
           types: {
             warnings: body.types?.warnings !== false, watches: body.types?.watches !== false,
             arrival: body.types?.arrival !== false, precip: body.types?.precip !== false,
+            lightning: body.types?.lightning !== false,
           },
+          ltgMi: LTG_MI.includes(+body.ltgMi) ? +body.ltgMi : 10,
+          ltg: old.ltg || {},
           quiet: { on: !!body.quiet?.on, start: String(body.quiet?.start || '22:00').slice(0, 5), end: String(body.quiet?.end || '07:00').slice(0, 5) },
           tz: String(body.tz || 'UTC').slice(0, 64),
           brief: cleanBrief(body.brief),
