@@ -1,19 +1,19 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141404';
-import { load, save, settings, saveSettings } from './store.js?v=202612141404';
-import * as api from './api.js?v=202612141404';
-import * as P from './panels.js?v=202612141404';
-import * as audio from './audio.js?v=202612141404';
-import { pressureNum, fmtTempC } from './units.js?v=202612141404';
-import { Grid, Screen } from './grid.js?v=202612141404';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141404';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141404';
-import { stormText, ltgText } from './panels.js?v=202612141404';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141404';
-import * as std from './radar.js?v=202612141404';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141404';
-import { shutter } from './shutter.js?v=202612141404';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141404';
-import * as push from './push.js?v=202612141404';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141410';
+import { load, save, settings, saveSettings } from './store.js?v=202612141410';
+import * as api from './api.js?v=202612141410';
+import * as P from './panels.js?v=202612141410';
+import * as audio from './audio.js?v=202612141410';
+import { pressureNum, fmtTempC } from './units.js?v=202612141410';
+import { Grid, Screen } from './grid.js?v=202612141410';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141410';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141410';
+import { stormText, ltgText } from './panels.js?v=202612141410';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141410';
+import * as std from './radar.js?v=202612141410';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141410';
+import { shutter } from './shutter.js?v=202612141410';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141410';
+import * as push from './push.js?v=202612141410';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -241,9 +241,15 @@ function drawHeader(G) {
   drawMatrix(G, 2, x + 2, hb - 2, mw - 4);
   // title block
   const tw = x - 4;
-  const title = wrap('Exterior Environment Terminal', tw);
   let r = 2;
-  for (const ln of title) { if (r > hb - 1) break; G.line(r++, 3, ln, tw); }
+  if (l.phone && tw >= LOGO[0].length + 4) {
+    // phone: the shutter mark spans the header's full height, with the short name beside it
+    LOGO.forEach((s, i) => G.put(1 + i, 3, s, 'mid'));
+    G.put(3, 4 + LOGO[0].length, 'EET', 'hi');
+  } else {
+    const title = wrap('Exterior Environment Terminal', tw);
+    for (const ln of title) { if (r > hb - 1) break; G.line(r++, 3, ln, tw); }
+  }
   const where = [seg(ascii(state.loc ? state.loc.name : 'No location set'), 'mid')];
   const off = staleSince();
   const status = off ? [seg('OFFLINE', 'inv'), seg(` Data from ${fmtTime(new Date(off).toISOString())}`, 'hi')] : [seg(clockNow(), 'dim')];
