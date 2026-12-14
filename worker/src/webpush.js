@@ -81,7 +81,10 @@ export async function sendPush(subscription, payload, vapid, subject, { ttl = 36
     Urgency: urgency,
     Authorization: await vapidHeader(subscription.endpoint, vapid, subject),
   };
-  if (topic) headers.Topic = topic.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  // Topic is not sent: Apple's push service rejects some Topic values with 400
+  // (BadWebPushTopic), and the notification tag already replaces older copies on the device.
+  void topic;
   const res = await fetch(subscription.endpoint, { method: 'POST', headers, body });
+  sendPush.lastReason = res.ok ? '' : (await res.text().catch(() => '')).slice(0, 200);
   return res.status;
 }

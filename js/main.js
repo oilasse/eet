@@ -1,17 +1,17 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612141304';
-import { load, save, settings, saveSettings } from './store.js?v=202612141304';
-import * as api from './api.js?v=202612141304';
-import * as P from './panels.js?v=202612141304';
-import * as audio from './audio.js?v=202612141304';
-import { pressureNum, fmtTempC } from './units.js?v=202612141304';
-import { Grid, Screen } from './grid.js?v=202612141304';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141304';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141304';
-import { stormText } from './panels.js?v=202612141304';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141304';
-import * as std from './radar.js?v=202612141304';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141304';
-import * as push from './push.js?v=202612141304';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612141316';
+import { load, save, settings, saveSettings } from './store.js?v=202612141316';
+import * as api from './api.js?v=202612141316';
+import * as P from './panels.js?v=202612141316';
+import * as audio from './audio.js?v=202612141316';
+import { pressureNum, fmtTempC } from './units.js?v=202612141316';
+import { Grid, Screen } from './grid.js?v=202612141316';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141316';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141316';
+import { stormText } from './panels.js?v=202612141316';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141316';
+import * as std from './radar.js?v=202612141316';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141316';
+import * as push from './push.js?v=202612141316';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -908,7 +908,7 @@ async function briefCommand(A) {
     try {
       await push.update(pushBody());
       const r = await push.briefTest();
-      log(r.ok ? 'Morning brief sent' : `Morning brief failed (${r.status})`);
+      log(r.ok ? 'Morning brief sent' : `Morning brief failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`);
     } catch (e) { log(`Morning brief failed: ${e.message}`); }
     return;
   }
@@ -965,7 +965,7 @@ async function pushCommand(A, arg) {
     return invalidate();
   }
   if (A === 'TEST') {
-    try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status})`); } catch (e) { log(`Test push failed: ${e.message}`); }
+    try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`); } catch (e) { log(`Test push failed: ${e.message}`); }
     return;
   }
   let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP)\s+(ON|OFF)$/.exec(A);

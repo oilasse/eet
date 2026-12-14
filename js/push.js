@@ -1,8 +1,8 @@
 // Browser side of push notifications: subscribe through the service worker and keep the
 // server's copy of places and preferences in step with the app.
 
-import { PUSH_URL } from './config.js?v=202612141304';
-import { settings } from './store.js?v=202612141304';
+import { PUSH_URL } from './config.js?v=202612141316';
+import { settings } from './store.js?v=202612141316';
 
 export const serverUrl = () => (settings.pushServer || PUSH_URL || '').replace(/\/+$/, '');
 

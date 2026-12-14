@@ -324,7 +324,7 @@ export default {
         const msg = await briefPush(rec, env);
         const status = await sendPush(rec.subscription, msg, await getVapid(env), SUBJECT, { urgency: 'normal', topic: 'brief' });
         await env.SUBS.put(key, JSON.stringify(rec));          // keeps the cached NWS point lookup
-        return json({ ok: status < 300, status, body: msg.body }, 200, headers);
+        return json({ ok: status < 300, status, reason: sendPush.lastReason, body: msg.body }, 200, headers);
       }
       if (url.pathname === '/unsubscribe') {
         await env.SUBS.delete(key);
@@ -334,7 +334,7 @@ export default {
         const rec = await env.SUBS.get(key, 'json');
         if (!rec) return json({ error: 'not subscribed' }, 404, headers);
         const status = await sendPush(rec.subscription, { title: 'EET test', body: `Push is working. Watching ${rec.places.length} place(s).`, tag: 'test' }, await getVapid(env), SUBJECT, { urgency: 'normal' });
-        return json({ ok: status < 300, status }, 200, headers);
+        return json({ ok: status < 300, status, reason: sendPush.lastReason }, 200, headers);
       }
       return json({ error: 'not found' }, 404, headers);
     } catch (e) {
