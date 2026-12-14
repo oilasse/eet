@@ -149,6 +149,8 @@ export async function eroNational() {
   }));
 }
 
+const LAND = new Set([...CODES, 'AK', 'HI', 'PR', 'VI', 'GU', 'AS', 'MP']);
+
 export async function watches() {
   const j = await get('https://api.weather.gov/alerts/active?event=Tornado%20Watch,Severe%20Thunderstorm%20Watch');
   const map = new Map();
@@ -161,7 +163,10 @@ export async function watches() {
     const num = m ? +m[2] : 0;
     const k = `${type}${num}`;
     const w = map.get(k) || { type, num, states: [], ends: null };
-    for (const u of p.geocode?.UGC || []) { const s = u.slice(0, 2); if (!w.states.includes(s)) w.states.push(s); }
+    for (const u of p.geocode?.UGC || []) {
+      const s = u.slice(0, 2);
+      if (LAND.has(s) && !w.states.includes(s)) w.states.push(s);      // skip marine zones (GM, AM, ...)
+    }
     const end = p.ends || p.expires;
     if (end && (!w.ends || Date.parse(end) > Date.parse(w.ends))) w.ends = end;
     map.set(k, w);
