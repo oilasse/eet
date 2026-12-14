@@ -28,6 +28,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **True-color radar:** `[ COLOR ]` on the radar switches both modes to the standard reflectivity colors; ASCII mode draws solid colored blocks.
 - **Push notifications:** warnings, watches, storm arrival times and rain/snow soon, sent by a free Cloudflare Worker in `worker/`. Setup: [docs/PUSH-SETUP.md](docs/PUSH-SETUP.md).
 - **Home-screen app:** in Safari, Share > Add to Home Screen. It opens full-screen, and opened offline it shows the last data with its time. (iPhone keeps a home-screen app's settings and favorites separate from Safari's.)
+- **Shutter:** the header mark is a six-blade camera shutter drawn with 256 custom sub-cell glyphs added to EET's bundled font (`tools/mkfont.py`); a large `%` shutter spins while panels load and turns slowly in the clock's empty space.
 - Command line, CRT effects, synthesized terminal sounds, US or metric units
 
 ## Commands

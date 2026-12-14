@@ -1,18 +1,19 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141343';
-import { load, save, settings, saveSettings } from './store.js?v=202612141343';
-import * as api from './api.js?v=202612141343';
-import * as P from './panels.js?v=202612141343';
-import * as audio from './audio.js?v=202612141343';
-import { pressureNum, fmtTempC } from './units.js?v=202612141343';
-import { Grid, Screen } from './grid.js?v=202612141343';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141343';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141343';
-import { stormText, ltgText } from './panels.js?v=202612141343';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141343';
-import * as std from './radar.js?v=202612141343';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141343';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141343';
-import * as push from './push.js?v=202612141343';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141404';
+import { load, save, settings, saveSettings } from './store.js?v=202612141404';
+import * as api from './api.js?v=202612141404';
+import * as P from './panels.js?v=202612141404';
+import * as audio from './audio.js?v=202612141404';
+import { pressureNum, fmtTempC } from './units.js?v=202612141404';
+import { Grid, Screen } from './grid.js?v=202612141404';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141404';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141404';
+import { stormText, ltgText } from './panels.js?v=202612141404';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141404';
+import * as std from './radar.js?v=202612141404';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141404';
+import { shutter } from './shutter.js?v=202612141404';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141404';
+import * as push from './push.js?v=202612141404';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -283,12 +284,27 @@ function drawPanel(G) {
   const maxOff = Math.max(0, lines.length - b.h);
   const off = Math.min(maxOff, Math.max(0, state.scroll[state.panel] || 0));
   state.scroll[state.panel] = off;
+  let spinAt = -1;
   for (let i = 0; i < b.h; i++) {
     const ln = lines[off + i];
     if (ln) G.line(b.r0 + i, b.c0, ln, b.w);
+    if (spinAt < 0 && ln && ln.some(s => s.c === 'spin')) spinAt = i;
   }
   scrollBar(G, b.c0 + b.w, b.r0, b.h, lines.length, off);
+  // loading: a spinning shutter under the "Retrieving..." line
+  spinning = spinAt >= 0;
+  if (spinning) {
+    const avail = Math.min(b.h - spinAt - 2, Math.floor((b.w - 1) / 2));
+    const n = Math.min(15, avail % 2 ? avail : avail - 1);
+    if (n >= 7) {
+      const art = shutter(n, (performance.now() / 1000) * 120);
+      const c0 = b.c0 + Math.floor((b.w - art[0].length) / 2);
+      art.forEach((row, i) => G.put(b.r0 + spinAt + 1 + i, c0, row, 'mid'));
+    }
+  }
 }
+let spinning = false;
+setInterval(() => { if (spinning) draw(); }, 90);
 
 let radarCache = { key: null, res: null };
 let mapRegion = null;
@@ -526,6 +542,21 @@ function drawClock(G) {
     const w = len(ln);
     G.line(top + big.length + 2 + i, Math.max(2, Math.floor((cols - w) / 2) + dx), ln, w);
   });
+  // idle mark: a faint shutter in the free space below the info lines, one notch per minute
+  {
+    const below = top + blockH + 1;
+    const limit = rows - (tick_ ? 5 : 3);
+    const free = limit - below;
+    const n = Math.min(15, free % 2 ? free : free - 1);
+    if (n >= 11 && n * 2 + 1 <= cols - 4) {
+      const art = shutter(n, m * 10, '%');
+      const c0 = Math.max(1, Math.floor((cols - art[0].length) / 2) + dx);
+      const r0 = below + Math.floor((free - n) / 2);
+      art.forEach((row, i) => {
+        for (const mt of row.matchAll(/%+/g)) G.put(r0 + i, c0 + mt.index, mt[0], 'dim');
+      });
+    }
+  }
   // brief ticker along the bottom; slower at night
   if (tick_) {
     const tw = cols - 4;

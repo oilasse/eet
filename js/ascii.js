@@ -1,7 +1,7 @@
 // ASCII art: sky icons, block-letter font, charts, compass, logo, dot matrix.
 // Everything here is printable 7-bit ASCII.
 
-import { seg } from './text.js?v=202612141343';
+import { seg } from './text.js?v=202612141404';
 
 const ICONS = {
   clearDay: [
@@ -192,10 +192,12 @@ export function compass(deg) {
   });
 }
 
+// Shutter mark for the header: 5 rows x 10 columns of custom sub-cell glyphs (U+E000-U+E0FF,
+// 2 x 4 solid sub-cells each, added to vendor/fonts/DejaVuSansMono.woff2 by tools/mkfont.py).
 export const LOGO = [
-  "  .-'''-.  ",
-  " / \\ | / \\ ",
-  "|---(_)---|",
-  " \\=======/ ",
-  "  '-----'  ",
+  '\uE000\uE080\uE0F0\uE040\uE02F\uE0FF\uE0FC\uE000\uE000\uE000',
+  '\uE028\uE03F\uE01F\uE02F\uE014\uE00A\uE007\uE000\uE0FF\uE054',
+  '\uE0F0\uE0F8\uE07C\uE000\uE000\uE000\uE000\uE03E\uE01F\uE00F',
+  '\uE02A\uE0FF\uE000\uE0E0\uE050\uE028\uE0F4\uE0F8\uE0FC\uE014',
+  '\uE000\uE000\uE000\uE03F\uE0FF\uE0F4\uE002\uE00F\uE001\uE000',
 ];
