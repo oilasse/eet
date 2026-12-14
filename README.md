@@ -20,6 +20,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
 - **Loc:** device location or city/ZIP search, plus saved favorites
+- **Clock:** a bedside clock in big block digits with seconds, date, conditions, the next 6 hours and any nearby rain. Dims to dark amber between sunset and sunrise, keeps the screen awake where the browser allows it, drifts a few cells each minute to avoid burn-in, silences watch chimes (warnings still take over), and reopens in clock mode if it was left on. Tap to show `[ EXIT CLOCK ]`.
 - **Home-screen app:** in Safari, Share > Add to Home Screen. It opens full-screen, and opened offline it shows the last data with its time. (iPhone keeps a home-screen app's settings and favorites separate from Safari's.)
 - Command line, CRT effects, synthesized terminal sounds, US or metric units
 
@@ -40,6 +41,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `REFRESH` | Reload all data |
 | `METEO` | Seven-day meteogram |
 | `MODELS` | Model comparison, ensembles, sounding |
+| `CLOCK` | Bedside clock mode |
 | `HELP` | Command list |
 
 On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands. PgUp/PgDn, the mouse wheel or dragging scrolls a panel. Every bracketed `[ BUTTON ]` can be clicked or tapped.

@@ -68,3 +68,32 @@ export function dir8(deg) {
   if (deg == null || isNaN(deg)) return '';
   return DIRS8[Math.round(((deg % 360) + 360) % 360 / 45) % 8];
 }
+
+// Sunrise and sunset for the given day (sunrise equation, about 1-2 minute accuracy).
+export function sunTimes(lat, lon, date = new Date()) {
+  const rad = Math.PI / 180;
+  const J = date.getTime() / 86400000 + 2440587.5;
+  const n = Math.round(J - 2451545.0 - 0.0009 + lon / 360);   // lon: east positive
+  const Js = n + 0.0009 - lon / 360;
+  const M = (357.5291 + 0.98560028 * Js) % 360;
+  const C = 1.9148 * Math.sin(M * rad) + 0.02 * Math.sin(2 * M * rad) + 0.0003 * Math.sin(3 * M * rad);
+  const lam = (M + C + 180 + 102.9372) % 360;
+  const Jt = 2451545 + Js + 0.0053 * Math.sin(M * rad) - 0.0069 * Math.sin(2 * lam * rad);
+  const dec = Math.asin(Math.sin(lam * rad) * Math.sin(23.4397 * rad));
+  const cosw = (Math.sin(-0.833 * rad) - Math.sin(lat * rad) * Math.sin(dec)) / (Math.cos(lat * rad) * Math.cos(dec));
+  if (cosw > 1) return { rise: null, set: null, polar: 'night' };
+  if (cosw < -1) return { rise: null, set: null, polar: 'day' };
+  const w = Math.acos(cosw) / rad;
+  const ms = j => (j - 2440587.5) * 86400000;
+  return { rise: ms(Jt - w / 360), set: ms(Jt + w / 360) };
+}
+
+export function clockParts(ms = Date.now()) {
+  const p = {};
+  for (const x of df({ hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(new Date(ms)).split(/[: ]/)) p[Object.keys(p).length] = x;
+  return { h: p[0], m: p[1], s: p[2], ampm: p[3] };
+}
+
+export function dateLine(ms = Date.now()) {
+  return df({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(ms)).replace(',', '');
+}

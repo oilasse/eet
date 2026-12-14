@@ -1,7 +1,7 @@
 // ASCII art: sky icons, block-letter font, charts, compass, logo, dot matrix.
 // Everything here is printable 7-bit ASCII.
 
-import { seg } from './text.js?v=202612131410';
+import { seg } from './text.js?v=202612140331';
 
 const ICONS = {
   clearDay: [
@@ -128,8 +128,21 @@ const FONT = {
   'I': ['#####', '  #  ', '  #  ', '  #  ', '#####'],
   'G': [' ####', '#    ', '#  ##', '#   #', ' ####'],
   '?': [' ### ', '#   #', '  ## ', '     ', '  #  '],
+  ':': ['   ', ' # ', '   ', ' # ', '   '],
   ' ': ['   ', '   ', '   ', '   ', '   '],
 };
+
+// Block text at an integer scale (each cell becomes s x s).
+export function bigTextScaled(str, s = 1) {
+  const rows = bigText(str);
+  if (s === 1) return rows;
+  const out = [];
+  for (const r of rows) {
+    const wide = [...r].map(ch => ch.repeat(s)).join('');
+    for (let i = 0; i < s; i++) out.push(wide);
+  }
+  return out;
+}
 
 export function bigText(s) {
   const rows = ['', '', '', '', ''];

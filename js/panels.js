@@ -1,14 +1,14 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612131410';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612131410';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612131410';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612131410';
-import { settings } from './store.js?v=202612131410';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612131410';
-import { outlookText } from './nowcast.js?v=202612131410';
-export { modelsPanel } from './models.js?v=202612131410';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612140331';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612140331';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612140331';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612140331';
+import { settings } from './store.js?v=202612140331';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612140331';
+import { outlookText } from './nowcast.js?v=202612140331';
+export { modelsPanel } from './models.js?v=202612140331';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];

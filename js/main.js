@@ -1,15 +1,16 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep } from './util.js?v=202612131410';
-import { load, save, settings, saveSettings } from './store.js?v=202612131410';
-import * as api from './api.js?v=202612131410';
-import * as P from './panels.js?v=202612131410';
-import * as audio from './audio.js?v=202612131410';
-import { pressureNum, fmtTempC } from './units.js?v=202612131410';
-import { Grid, Screen } from './grid.js?v=202612131410';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612131410';
-import { bigText, LOGO } from './ascii.js?v=202612131410';
-import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612131410';
-import * as std from './radar.js?v=202612131410';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612131410';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612140331';
+import { load, save, settings, saveSettings } from './store.js?v=202612140331';
+import * as api from './api.js?v=202612140331';
+import * as P from './panels.js?v=202612140331';
+import * as audio from './audio.js?v=202612140331';
+import { pressureNum, fmtTempC } from './units.js?v=202612140331';
+import { Grid, Screen } from './grid.js?v=202612140331';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612140331';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612140331';
+import { stormText } from './panels.js?v=202612140331';
+import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612140331';
+import * as std from './radar.js?v=202612140331';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612140331';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -39,7 +40,7 @@ let flash = false;
 
 const TABS = [
   ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
-  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'DISCUSSION', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'],
+  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
 const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts'];
@@ -75,7 +76,8 @@ function measure() {
   const m = $('#measure');
   const ratio = m.getBoundingClientRect().width / 10 / 100;
   const tier = area.width < 600 ? 44 : area.width < 1000 ? 80 : 120;
-  const fs = Math.max(9, Math.min(22, area.width / (tier * ratio)));
+  // fit the column tier to the width, but never fewer than 24 rows of height
+  const fs = Math.max(8, Math.min(22, area.width / (tier * ratio), area.height / (24 * 1.3)));
   cw = fs * ratio;
   lh = Math.round(fs * 1.3 * 10) / 10;
   cols = Math.max(40, Math.floor(area.width / cw));
@@ -122,6 +124,15 @@ function placeInput() {
 }
 
 function tabItems(phone) {
+  // use the short labels whenever the full ones would wrap
+  if (!phone) {
+    const full = tabItemsFor(false);
+    if (flow(full, cols - 4, 1).length === 1) return full;
+  }
+  return tabItemsFor(true);
+}
+
+function tabItemsFor(phone) {
   const n = (state.alerts?.length || 0) + (state.favAlerts || []).reduce((t, f) => t + (f.alerts?.length || 0), 0);
   return TABS.map(([id, full, short]) => {
     let label = phone ? short : full;
@@ -157,6 +168,14 @@ function compose() {
     mapEl.hidden = true;
     return;
   }
+  if (clockOn) {
+    drawClock(G);
+    screen.draw(G);
+    cmdEl.style.display = 'none';
+    mapEl.hidden = true;
+    return;
+  }
+  document.body.classList.remove('clock', 'night');
   cmdEl.style.display = '';
   const l = layout;
   // frame
@@ -386,6 +405,107 @@ function drawTakeover(G) {
   G.line(rows - 4, 4, [seg(`[ ${label} ]`, 'inv', 'ack')], w);
 }
 
+// ------------------------------------------------------------------ clock mode
+let clockOn = !!load('clockOn', false);
+let exitUntil = 0;
+let wakeLock = null;
+
+async function requestWake() {
+  try {
+    if (navigator.wakeLock && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch { wakeLock = null; }
+}
+
+function setClock(on) {
+  clockOn = on;
+  save('clockOn', on);
+  exitUntil = on ? Date.now() + 4000 : 0;
+  if (on) { cmdEl.blur(); requestWake(); }
+  else if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  draw();
+}
+
+function revealExit() {
+  exitUntil = Date.now() + 5000;
+  draw();
+}
+
+function isNight() {
+  if (!state.loc) { const h = new Date().getHours(); return h < 7 || h >= 19; }
+  const t = sunTimes(state.loc.lat, state.loc.lon);
+  if (t.polar) return t.polar === 'night';
+  const now = Date.now();
+  return now < t.rise || now > t.set;
+}
+
+function nextHoursLine() {
+  const hp = state.hourly?.periods?.filter(p => new Date(p.endTime) > Date.now()).slice(0, 6);
+  if (!hp || !hp.length) return null;
+  const temps = hp.map(p => p.temperature);
+  const unit = hp[0].temperatureUnit;
+  const f = t => fmtTempC({ value: unit === 'C' ? t : (t - 32) * 5 / 9, unitCode: 'degC' }, false);
+  const lo = Math.min(...temps), hi = Math.max(...temps);
+  const range = lo === hi ? `${f(lo)}${settings.units === 'metric' ? 'C' : 'F'}` : `${f(lo)}-${f(hi)}${settings.units === 'metric' ? 'C' : 'F'}`;
+  const pops = hp.map(p => p.probabilityOfPrecipitation?.value ?? 0);
+  const maxPop = Math.max(...pops);
+  let rain = 'dry';
+  if (maxPop >= 20) {
+    const first = hp[pops.findIndex(v => v >= 20)];
+    const firstIdx = hp.indexOf(first);
+    rain = `rain chance ${maxPop}%${firstIdx > 0 ? ` after ${fmtHour(first.startTime).toUpperCase().replace(/(AM|PM)/, ' $1')}` : ''}`;
+  }
+  return `Next 6 hr: ${range}, ${rain}`;
+}
+
+function drawClock(G) {
+  const night = isNight();
+  document.body.classList.add('clock');
+  document.body.classList.toggle('night', night);
+  const cp = clockParts();
+  const time = `${cp.h}:${cp.m}`;
+  // pick the largest block scale that fits, leaving room for the info lines
+  const info = [];
+  info.push([seg(dateLine(), 'mid')]);
+  const p = state.obs?.p;
+  if (p) info.push([seg(`${fmtTempC(p.temperature)} ${ascii(p.textDescription || '')}`.trim(), '')]);
+  const nh = nextHoursLine();
+  if (nh) info.push([seg(nh, 'mid')]);
+  const ol = outlookText(state.outlook);
+  if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
+  const st = stormText(state.storm);
+  if (st && state.storm && !state.storm.none && !state.storm.blocked) info.push([seg(st, 'hi')]);
+  const infoLines = width => info.flatMap(ln => wrap(ln.map(x => x.t).join(''), width, ln[0].c));
+  const side = Math.max(cp.s.length + 1, cp.ampm.length) + 2;
+  let scale = 1;
+  for (const s of [3, 2]) {
+    const w = bigText(time)[0].length * s + side;
+    if (w <= cols - 4 && 5 * s + infoLines(cols - 4).length + 4 <= rows) { scale = s; break; }
+  }
+  const big = bigTextScaled(time, scale);
+  const bw = big[0].length + side;
+  const wrapped = infoLines(cols - 4);
+  const blockH = big.length + 2 + wrapped.length;
+  // burn-in drift: move a few cells each minute
+  const m = Number(cp.m);
+  const dx = (m % 5) - 2, dy = (Math.floor(m / 5) % 3) - 1;
+  const top = Math.max(1, Math.floor((rows - blockH) / 2) + dy);
+  const left = Math.max(1, Math.floor((cols - bw) / 2) + dx);
+  big.forEach((row, i) => G.put(top + i, left, row, 'hi'));
+  G.put(top, left + big[0].length + 2, `:${cp.s}`, 'mid');
+  G.put(top + big.length - 1, left + big[0].length + 2, cp.ampm, 'mid');
+  wrapped.forEach((ln, i) => {
+    const w = len(ln);
+    G.line(top + big.length + 2 + i, Math.max(2, Math.floor((cols - w) / 2) + dx), ln, w);
+  });
+  if (Date.now() < exitUntil) {
+    const label = '[ EXIT CLOCK ]';
+    G.put(rows - 2, Math.floor((cols - label.length) / 2), label, 'inv', 'clockexit');
+  }
+}
+
 // ------------------------------------------------------------------ navigation
 function show(panel) {
   state.panel = panel;
@@ -434,7 +554,8 @@ function act(a) {
   audio.keyClick();
   const [kind, ...rest] = a.split(':');
   const arg = rest.join(':');
-  if (kind === 'tab') return show(arg);
+  if (kind === 'tab') return arg === 'clock' ? setClock(true) : show(arg);
+  if (kind === 'clockexit') return setClock(false);
   if (kind === 'cmd') return exec(arg);
   if (kind === 'toggle') {
     if (state.open.has(arg)) state.open.delete(arg); else state.open.add(arg);
@@ -491,6 +612,7 @@ screenEl.addEventListener('click', e => {
   if (suppressClick) { suppressClick = false; return; }
   const t = e.target.closest('[data-a]');
   if (t) act(t.dataset.a);
+  else if (clockOn) revealExit();
 });
 
 // ------------------------------------------------------------------ drag, pinch, wheel
@@ -672,7 +794,7 @@ const jobs = {
           seen[key] = Date.now();
           if (/Warning$/.test(a.event || '') && !refs.some(r => seen[r])) {
             log(`${a.event} at ${fav.name}`);
-            audio.favChime();
+            if (!clockOn) audio.favChime();
           }
         }
       } catch (e) {
@@ -786,7 +908,7 @@ function processAlerts() {
       seen[a.id] = now;
       if (!continuation && !isWarning) {
         log(`${a.event} in effect until ${new Date(a.ends || a.expires).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`);
-        if (/Watch$/.test(a.event || '')) audio.watchChime();
+        if (/Watch$/.test(a.event || '') && !clockOn) audio.watchChime();
       }
     }
   }
@@ -817,7 +939,7 @@ function acknowledge() {
   audio.stopAlarm();
   document.title = 'Exterior Environment Terminal';
   log('Warning acknowledged');
-  show('alerts');
+  if (clockOn) draw(); else show('alerts');
 }
 
 // ------------------------------------------------------------------ location actions
@@ -926,6 +1048,7 @@ function exec(raw) {
   }
   if (C === 'RADAR' && (A === 'ASCII' || A === 'STANDARD')) { setOpt('radarMode', A.toLowerCase()); return show('radar'); }
   if (C === 'TEST' && A === 'ALARM') return testAlarm();
+  if (C === 'CLOCK') return setClock(true);
   if (C === 'REFRESH') { log('Refreshing all data'); return tick(true); }
   if (C === 'CLEAR' || C === 'CLS') { logLines.length = 0; return draw(); }
   if (PANEL_CMDS[C]) {
@@ -975,6 +1098,11 @@ document.addEventListener('keydown', e => {
     else if (e.key === 'PageUp' || e.key === 'ArrowUp') scrollBy(-5);
     return;
   }
+  if (clockOn) {
+    if (e.target === cmdEl) return;
+    if (e.key === 'Escape' || e.key === 'Enter') setClock(false); else revealExit();
+    return;
+  }
   if (e.key === 'PageDown') { e.preventDefault(); return scrollBy(layout.body.h - 2); }
   if (e.key === 'PageUp') { e.preventDefault(); return scrollBy(-(layout.body.h - 2)); }
   if (e.target === cmdEl) return;
@@ -984,7 +1112,7 @@ document.addEventListener('keydown', e => {
 const unlock = () => audio.unlock();
 document.addEventListener('pointerdown', unlock);
 document.addEventListener('keydown', unlock);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (clockOn) requestWake(); } });
 
 let resizeT = 0;
 window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(measure, 120); });

@@ -75,6 +75,15 @@ body.crt #screen { text-shadow: var(--glow); }
 #rules .rb { border-width: 1px; }
 body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
 
+/* clock mode at night: dark amber, effects turned down */
+body.clock.night {
+  --fg: #7a5214; --fg-hi: #946318; --fg-mid: #5e3f10; --fg-dim: #4a320c; --line: #3e2a0a;
+  background: #0d0801;
+}
+body.clock.night #screen { text-shadow: none; }
+body.clock.night #fx-scan { opacity: 0.35; animation: none; }
+body.clock.night #fx-vignette { display: none; }
+
 #cmd {
   position: absolute;
   border: 0; outline: none; padding: 0; margin: 0;
