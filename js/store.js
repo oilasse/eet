@@ -29,6 +29,8 @@ settings.push = Object.assign(
   settings.push || {}
 );
 
+settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});
+
 export function saveSettings() {
   save('settings', settings);
 }

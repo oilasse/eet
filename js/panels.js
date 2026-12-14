@@ -1,15 +1,16 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName } from './util.js?v=202612141234';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612141234';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612141234';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612141234';
-import { settings } from './store.js?v=202612141234';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612141234';
-import { outlookText } from './nowcast.js?v=202612141234';
-import * as push from './push.js?v=202612141234';
-export { modelsPanel } from './models.js?v=202612141234';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612141304';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612141304';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612141304';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612141304';
+import { settings } from './store.js?v=202612141304';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612141304';
+import { outlookText } from './nowcast.js?v=202612141304';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612141304';
+import * as push from './push.js?v=202612141304';
+export { modelsPanel } from './models.js?v=202612141304';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -517,6 +518,191 @@ export function spc(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- BRIEF
+const fmtShort = iso => fmtTime(iso).replace(':00', '');
+const catCls = c => (!c ? 'dim' : (CAT_RANK[c] || 0) >= CAT_RANK.SLGT ? 'inv' : (CAT_RANK[c] || 0) >= CAT_RANK.MRGL ? 'hi' : 'mid');
+const EROR = { MRGL: 1, SLGT: 2, MDT: 3, HIGH: 4 };
+const eroCls = c => (!c ? 'dim' : EROR[c] >= 2 ? 'inv' : 'hi');
+const BASIN = { AL: 'Atlantic', EP: 'E Pacific', CP: 'C Pacific' };
+const JT_BASIN = { 'WPAC/IO': 'W Pac/IO', CPAC: 'C/E Pac', SH: 'S Hem' };
+const JT_KIND = { 'Super Typhoon': 'STY', Typhoon: 'TY', 'Tropical Storm': 'TS', 'Tropical Depression': 'TD', 'Tropical Cyclone': 'TC', 'Subtropical Storm': 'SS', Hurricane: 'HU' };
+
+function section(lines, title) {
+  lines.push(blank());
+  lines.push(L(seg(title, 'mid')));
+}
+
+// "ENH: TX OK | SLGT: AR LA" from {cats}, highest first
+function catList(d, order, keep) {
+  if (!d) return 'unavailable';
+  const parts = [];
+  for (const c of [...order].reverse()) if ((!keep || keep.includes(c)) && d.cats?.[c]?.length) parts.push(`${c}: ${d.cats[c].join(' ')}`);
+  return parts.length ? parts.join(' | ') : 'none';
+}
+
+function fourDays(state, w) {
+  const ps = state.fc?.periods || [];
+  const rows = [];
+  let days = 0;
+  for (let i = 0; i < ps.length && days < 4; i++) {
+    const p = ps[i];
+    if (!p.isDaytime && i > 0) continue;
+    const night = p.isDaytime ? ps[i + 1] : p;
+    const day = p.isDaytime ? p : null;
+    const pop = Math.max(day?.probabilityOfPrecipitation?.value ?? 0, night?.probabilityOfPrecipitation?.value ?? 0);
+    const label = i === 0 ? (p.isDaytime ? 'Today' : 'Tngt') : dayName(Date.parse(p.startTime));
+    const unit = p.temperatureUnit;
+    const hi = day ? fmtFcTemp(day.temperature, unit, false) : '--';
+    const lo = night ? fmtFcTemp(night.temperature, unit, true) : '--';
+    days++;
+    const n = Math.round(pop / 10);
+    const sf = ascii((day || night).shortForecast);
+    const line = [seg(label.padEnd(6), 'mid'), seg(`${hi}/${lo}`.padEnd(8), 'hi'), seg('['), seg('#'.repeat(n), 'hi'), seg('-'.repeat(10 - n), 'dim'), seg(']'), seg(` ${String(pop).padStart(3)}%`)];
+    const used = len(line);
+    if (w - used >= 10) line.push(seg(`  ${sf}`.slice(0, w - used), 'mid'));
+    rows.push(line);
+    if (w - used < 10) rows.push([seg(`      ${sf}`.slice(0, w), 'mid')]);
+  }
+  return rows;
+}
+
+export function brief(state, w) {
+  if (!state.loc) return needLoc(w);
+  const lines = [...head('Report EET-BRIEF:', `Morning Brief  ${dateLine()}`)];
+  const nat = state.national;
+  // status
+  const live = (state.alerts || []).filter(a => a.messageType !== 'Cancel');
+  if (live.length) {
+    for (const a of live) {
+      const t = ascii(`${a.event}${a.ends || a.expires ? ` until ${fmtShort(a.ends || a.expires)}` : ''}`).toUpperCase();
+      lines.push([seg(` ${t} `.slice(0, w), /Warning$/.test(a.event) ? 'inv' : 'hi', 'tab:alerts')]);
+    }
+  } else if (state.alerts) {
+    lines.push(L(seg('No active alerts', 'mid')));
+  }
+  // bottom line
+  const o = dayOutlook(state.fc?.periods, state.hourly?.periods);
+  const metric = settings.units === 'metric';
+  if (state.fc) {
+    const ero1 = state.brief?.ero?.[0]?.cat || null;
+    const text = briefLine({
+      dateLabel: dateLine(), o, alerts: [], spc1: state.spc?.days?.[0]?.cat, ero1, nat,
+      fmtTime: fmtShort, temp: f => (f == null ? '--' : metric ? Math.round(((f - 32) * 5) / 9) : f), unit: metric ? 'C' : 'F',
+    });
+    lines.push(blank());
+    lines.push(...wrap(text, w, 'hi'));
+  }
+
+  // local
+  section(lines, `LOCAL  ${ascii(state.loc.name)}`);
+  if (state.fc) lines.push(...fourDays(state, w));
+  else lines.push(...pending(state, 'fc', 'Forecast', w));
+
+  // SPC + WPC at this location
+  section(lines, 'OUTLOOKS HERE');
+  const sp = state.spc, b = state.brief;
+  if (sp) {
+    const items = [seg('SPC ', 'mid')];
+    for (const d of sp.days) items.push(seg(`D${d.day} `), seg(d.cat || '--', catCls(d.cat)), seg('  '));
+    const d48 = b?.d48?.filter(d => d.pct);
+    items.push(seg('D4-8 '), seg(b ? (d48.length ? d48.map(d => `D${d.day} ${d.pct}%`).join(' ') : '--') : '...', d48?.length ? 'inv' : 'dim'));
+    lines.push(...flow(items, w, 0));
+    const pr = (label, x) => [`${label} ${x || (label === 'tor' ? '<2%' : '<5%')}`];
+    if ((CAT_RANK[sp.days[0].cat] || 0) >= CAT_RANK.MRGL && sp.probs) {
+      lines.push(...wrap(`  D1  ${[pr('tor', sp.probs.tornado), pr('wind', sp.probs.wind), pr('hail', sp.probs.hail)].join('  ')}`, w));
+    }
+    if ((CAT_RANK[sp.days[1]?.cat] || 0) >= CAT_RANK.MRGL && b?.d2) {
+      lines.push(...wrap(`  D2  ${[pr('tor', b.d2.tornado), pr('wind', b.d2.wind), pr('hail', b.d2.hail)].join('  ')}`, w));
+    }
+    if ((CAT_RANK[sp.days[2]?.cat] || 0) >= CAT_RANK.MRGL && b?.d3) {
+      lines.push(...wrap(`  D3  any severe ${b.d3.any || '<5%'}`, w));
+    }
+  } else lines.push(...pending(state, 'spc', 'SPC outlook', w));
+  if (b) {
+    const items = [seg('WPC flood ', 'mid')];
+    for (const d of b.ero) items.push(seg(`D${d.day} `), seg(d.cat === undefined ? '?' : d.cat || '--', eroCls(d.cat)), seg('  '));
+    lines.push(...flow(items, w, 0));
+  } else if (state.errors.brief) lines.push(...pending(state, 'brief', 'Outlook details', w));
+
+  // HWO
+  lines.push(blank());
+  lines.push(...wrap(`THIS WEEK  NWS ${state.meta?.office || ''} hazardous weather outlook`, w, 'mid'));
+  const h = state.hwo;
+  if (h) {
+    if (h.day1) lines.push(...kv('Today', h.day1.text, 9, w));
+    if (h.days2to7) lines.push(...kv('Days 2-7', h.days2to7.text, 9, w));
+    if (!h.day1 && !h.days2to7) lines.push(...wrap('No outlook text for this zone.', w, 'mid'));
+    lines.push(...wrap(`Issued ${fmtDayTime(h.issued)}`, w, 'dim'));
+  } else if (state.hwo === null && state.ok.hwo) {
+    lines.push(...wrap('No Hazardous Weather Outlook on file.', w, 'mid'));
+  } else lines.push(...pending(state, 'hwo', 'Outlook', w));
+
+  // national + tropics
+  if (!nat) {
+    section(lines, 'TROPICS');
+    lines.push(...(push.serverUrl() ? pending(state, 'national', 'Tropics and national data', w) : wrap('Tropics and national data come from the push server. Set one with PUSH SERVER.', w, 'mid')));
+    return out(lines);
+  }
+  const t = nat.tropics || {};
+  section(lines, 'TROPICS');
+  const twoLine = (two, err) => {
+    if (err) return 'Outlook unavailable';
+    if (!two) return '--';
+    if (two.stale) return `Off season (last outlook ${two.issued ? dateLine(two.issued) : 'unknown'})`;
+    if (two.areas.length) return `${two.areas.length} area${two.areas.length > 1 ? 's' : ''} to watch`;
+    return two.quiet ? 'Formation not expected, 7 days' : 'No areas';
+  };
+  for (const [bk, code] of [['at', 'AL'], ['ep', 'EP']]) {
+    const storms = (t.nhc || []).filter(x => x.basin === code || (code === 'EP' && x.basin === 'CP'));
+    const two = t.two?.[bk];
+    lines.push(...kv(BASIN[code], `${storms.length ? `${storms.length} active. ` : nat.errors?.nhc ? '' : 'No storms. '}${twoLine(two, nat.errors?.[bk === 'at' ? 'twoAt' : 'twoEp'])}`, 11, w));
+    for (const st of storms) {
+      const mph = st.kt ? Math.round((st.kt * 1.15078) / 5) * 5 : null;
+      const wind = metric ? (st.kt ? `${Math.round(st.kt * 1.852)} km/h` : '') : mph ? `${mph} mph` : '';
+      const pos = st.lat != null ? `${Math.abs(st.lat).toFixed(1)}${st.lat >= 0 ? 'N' : 'S'} ${Math.abs(st.lon).toFixed(1)}${st.lon >= 0 ? 'E' : 'W'}` : '';
+      lines.push(...wrap(`  ${stormLabel(st)}  ${[wind, st.mb ? `${st.mb} mb` : '', pos, st.dir != null && st.mph != null ? `moving ${dir8(st.dir)} ${st.mph} mph` : ''].filter(Boolean).join('  ')}`, w, 'hi'));
+    }
+    for (const a of two?.areas || []) {
+      lines.push(...wrap(`  ${a.name}  2-day ${a.d2 ?? '--'}%  7-day ${a.d7 ?? '--'}%`, w, (a.d7 || 0) >= 40 ? 'hi' : ''));
+    }
+  }
+  if (nat.errors?.jtwc) lines.push(...kv('JTWC', 'unavailable', 11, w));
+  else {
+    const jt = t.jtwc || [];
+    lines.push(...kv('JTWC', jt.length ? `${jt.length} active` : 'No warnings', 11, w));
+    for (const s2 of jt) lines.push(...wrap(`  ${JT_KIND[s2.kind] || s2.kind} ${s2.id}${s2.name ? ` ${s2.name}` : ''}  #${s2.warning}  ${JT_BASIN[s2.basin] || s2.basin}`, w));
+  }
+
+  // CONUS
+  section(lines, 'CONUS');
+  const SPCO = ['MRGL', 'SLGT', 'ENH', 'MDT', 'HIGH'];
+  if (nat.spc) {
+    for (const d of nat.spc.days) lines.push(...kv(`SPC D${d.day}`, catList(d, SPCO), 9, w, d.max && CAT_RANK[d.max] >= CAT_RANK.SLGT ? 'hi' : ''));
+    const d48 = (nat.spc.d48 || []).filter(d => d.max);
+    lines.push(...kv('D4-8', d48.length ? d48.map(d => `D${d.day} ${catList(d, ['15%', '30%'])}`).join(' / ') : 'no 15% areas', 9, w));
+  } else lines.push(...kv('SPC', 'unavailable', 9, w));
+  if (nat.watches) {
+    if (!nat.watches.length) lines.push(...kv('Watches', 'none', 9, w));
+    nat.watches.forEach((x, i) => lines.push(...kv(i ? '' : 'Watches', `${x.type}${x.num ? ` ${x.num}` : ''}  ${x.states.join(' ')}${x.ends ? `  until ${fmtShort(x.ends)}` : ''}`, 9, w, x.type === 'TOR' ? 'hi' : '')));
+  } else lines.push(...kv('Watches', 'unavailable', 9, w));
+  if (nat.ero) {
+    nat.ero.forEach((d, i) => lines.push(...kv(i ? '' : 'WPC ERO', `D${d.day} ${catList(d, ['MRGL', 'SLGT', 'MDT', 'HIGH'], ['SLGT', 'MDT', 'HIGH'])}`, 9, w, d.max === 'MDT' || d.max === 'HIGH' ? 'hi' : '')));
+  } else lines.push(...kv('WPC ERO', 'unavailable', 9, w));
+
+  // footer
+  lines.push(blank());
+  const bs = settings.brief;
+  lines.push(...wrap(`Morning push: ${bs.on ? `on, ${fmtClockHM(bs.time)}` : 'off'}${settings.push.on ? '' : ' (push is off on this device)'}.`, w, 'dim'));
+  lines.push(L(btn('BRIEF SETTINGS', 'tab:sys')));
+  lines.push(...wrap(`National data ${ago(new Date(nat.updated).toISOString())}. Sources: NWS, SPC, WPC, NHC, JTWC. State lists are approximate.`, w, 'dim'));
+  return out(lines);
+}
+
+function fmtClockHM(hm) {
+  const [hh, mm] = String(hm || '07:55').split(':').map(Number);
+  return `${((hh + 11) % 12) + 1}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
+}
+
 // ---------------------------------------------------------------- LOC
 export function loc(state, w) {
   const lines = [...head('Form EET-LOC-1:', 'Location')];
@@ -616,11 +802,19 @@ export function sys(state, w) {
     lines.push(...flow([btn(ps.quiet.on ? `ON ${ps.quiet.start}-${ps.quiet.end}` : 'OFF', `cmd:PUSH QUIET ${ps.quiet.on ? 'OFF' : 'ON'}`, ps.quiet.on)], w));
     lines.push(...wrap('Change times: PUSH QUIET 22:00 07:00', w, 'dim'));
   }
+  // morning brief
+  lines.push(blank());
+  lines.push(L(seg('Morning brief push', 'mid')));
+  const bs = settings.brief;
+  lines.push(...flow([btn('ON', 'cmd:BRIEF ON', bs.on), btn('OFF', 'cmd:BRIEF OFF', !bs.on), ...(ps.on ? [btn('SEND NOW', 'cmd:BRIEF TEST')] : [])], w));
+  lines.push([seg('Time  ', 'mid'), seg(fmtClockHM(bs.time).padEnd(9), 'hi'), btn('-5 MIN', 'cmd:BRIEF SHIFT -5'), seg(' '), btn('+5 MIN', 'cmd:BRIEF SHIFT 5')]);
+  lines.push(...wrap(`For ${state.home ? state.home.name : 'the current location (no home set)'}. Exact time: BRIEF TIME 7:55 AM. ${ps.on ? '' : 'Needs push on.'}`, w, 'dim'));
+  lines.push(blank());
   lines.push(...wrap('Push uses the normal notification sound and does not break through Silent or Focus. Keep Emergency Alerts on.', w, 'dim'));
   lines.push(blank());
   lines.push(...wrap('Warnings sound an alarm and take over the screen while this page is open. On iPhone, sound needs one tap on the page first, and the ring/silent switch mutes it.', w, 'dim'));
   lines.push(blank());
-  lines.push(...wrap('Data: National Weather Service (api.weather.gov), Storm Prediction Center, Iowa Environmental Mesonet radar, Open-Meteo geocoding. Not an official warning source; keep a weather radio or phone alerts on.', w, 'dim'));
+  lines.push(...wrap('Data: National Weather Service (api.weather.gov), Storm Prediction Center, Weather Prediction Center, National Hurricane Center, Joint Typhoon Warning Center, Iowa Environmental Mesonet radar, Open-Meteo. Not an official warning source; keep a weather radio or phone alerts on.', w, 'dim'));
   lines.push(blank());
   lines.push(...wrap('Fan project, not affiliated with Valve.', w, 'dim'));
   lines.push(L(btn('SOURCE ON GITHUB', 'link:https://github.com/oilasse/eet')));
@@ -650,6 +844,9 @@ export function help(state, w) {
     ['HOME NAME <name>', 'Rename home'],
     ['PUSH ON|OFF|TEST', 'Push notifications on this device'],
     ['PUSH QUIET 22:00 07:00', 'Quiet hours for non-warning pushes'],
+    ['BRIEF', 'Morning brief'],
+    ['BRIEF ON|OFF|TEST', 'Morning brief push; TEST sends it now'],
+    ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],
     ['CLOCK', 'Bedside clock'],
     ['UNITS US|METRIC', 'Set units'],
     ['CRT ON|OFF', 'Screen effects'],

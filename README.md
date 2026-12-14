@@ -8,6 +8,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 
 ## Features
 
+- **Brief:** a morning rundown on one screen: active alerts, a one-line summary, the next 4 days with rain bars, SPC Day 1-3 and Day 4-8 risk and WPC excessive-rainfall risk at your point, your NWS office's Hazardous Weather Outlook, the tropics (NHC storms and outlook areas for the Atlantic and East Pacific, JTWC warnings), and a CONUS summary: SPC risk by state, active tornado and severe thunderstorm watches, and WPC flood risk. National and tropical data come through the push server, since those sources don't allow requests from a web page. With push on, the brief can also arrive as a notification each morning at a time set in SYS; tapping it opens BRIEF.
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
 - **Hourly:** 24-hour temperature chart and rain-chance bars, plus a table
 - **7-Day:** NWS period forecast; tap a period for the full text
@@ -46,6 +47,9 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `METEO` | Seven-day meteogram |
 | `MODELS` | Model comparison, ensembles, sounding |
 | `CLOCK` | Bedside clock mode |
+| `BRIEF` | Morning brief |
+| `BRIEF ON` / `OFF` / `TEST` | Morning brief push; `TEST` sends it now |
+| `BRIEF TIME 7:55 AM` | Time of the morning brief push |
 | `HOME` / `SET HOME` / `HOME NAME <name>` | Home location |
 | `FAV NAME <n> <name>` / `FAV HOME <n>` | Rename a favorite / make it home |
 | `PUSH ON` / `OFF` / `TEST` | Push notifications on this device |
@@ -71,6 +75,9 @@ On a desktop, typing anywhere goes to the command line, and the up and down arro
 | [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/) | NEXRAD composite radar tiles; SPC outlook fallback |
 | [Open-Meteo Geocoding](https://open-meteo.com/en/docs/geocoding-api) | City and ZIP search |
 | [Open-Meteo](https://open-meteo.com/) forecast and ensemble APIs | Model comparison, ensembles, sounding profiles (free for non-commercial use) |
+| [NWS GIS](https://mapservices.weather.noaa.gov/vector/rest/services/hazards/wpc_precip_hazards/MapServer) | WPC excessive rainfall outlooks |
+| [NHC](https://www.nhc.noaa.gov/) | Active storms and Tropical Weather Outlooks (via the push server) |
+| [JTWC](https://www.metoc.navy.mil/jtwc/jtwc.html) | Western Pacific, Indian Ocean and Southern Hemisphere warnings (via the push server) |
 
 ## Running locally
 

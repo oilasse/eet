@@ -3,7 +3,7 @@ name: Deploy push server
 on:
   push:
     branches: [main]
-    paths: ['worker/**', '.github/workflows/push-server.yml']
+    paths: ['worker/**', 'js/briefline.js', '.github/workflows/push-server.yml']
   workflow_dispatch:
 
 jobs:

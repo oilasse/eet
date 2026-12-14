@@ -4,8 +4,9 @@
 //   mapservices.weather.noaa.gov  NWS GIS: SPC convective outlooks (current issuance only)
 //   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
 //   geocoding-api.open-meteo.com  place and ZIP search
+//   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612141234';
+import { sleep } from './util.js?v=202612141304';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -251,6 +252,92 @@ export async function getSPCPolygons() {
   if (id == null) return null;
   const q = new URLSearchParams({ where: '1=1', outFields: 'dn,label,label2', returnGeometry: 'true', outSR: '4326', f: 'geojson' });
   return getJSON(`${SPC_GIS}/${id}/query?${q}`);
+}
+
+// ---------- morning brief ----------
+const WPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/hazards/wpc_precip_hazards/MapServer';
+const ERO_CATS = [null, 'MRGL', 'SLGT', 'MDT', 'HIGH'];
+
+async function pointMax(base, id, lat, lon) {
+  if (id == null) return null;
+  const q = new URLSearchParams({
+    geometry: `${lon},${lat}`, geometryType: 'esriGeometryPoint', inSR: '4326',
+    spatialRel: 'esriSpatialRelIntersects', outFields: '*', returnGeometry: 'false', f: 'json',
+  });
+  const j = await getJSON(`${base}/${id}/query?${q}`);
+  if (j.error) throw new Error(j.error.message || 'GIS query failed');
+  return (j.features || []).map(f => f.attributes);
+}
+
+// Expand a UGC line like "TXZ171>173-175-150000-" into zone ids.
+export function ugcZones(line) {
+  const out = [];
+  let prefix = '';
+  for (const part of line.split('-')) {
+    let m = /^([A-Z]{2}[ZC])(\d{3})(?:>(\d{3}))?$/.exec(part);
+    if (m) prefix = m[1];
+    else if ((m = /^()(\d{3})(?:>(\d{3}))?$/.exec(part)) && prefix) { /* continues prefix */ }
+    else continue;
+    const a = +m[2], b = m[3] ? +m[3] : a;
+    for (let n = a; n <= b && n - a < 500; n++) out.push(`${prefix}${String(n).padStart(3, '0')}`);
+  }
+  return out;
+}
+
+// Pull the day-one and days-two-through-seven sections for one zone out of an HWO.
+export function parseHWO(text, zone) {
+  const segs = text.split(/\n\$\$/);
+  let seg = segs[0];
+  for (const s of segs) {
+    const ugc = /^([A-Z]{2}[ZC]\d{3}[\d>\-A-Z]*-)\s*$/m.exec(s.replace(/-\n(?=[A-Z]{2}[ZC]\d|\d)/g, '-'));
+    if (ugc && zone && ugcZones(ugc[1]).includes(zone)) { seg = s; break; }
+  }
+  const sec = name => {
+    const m = new RegExp(`^\\.${name}\\.\\.\\.([^\\n]*)\\n([\\s\\S]*?)(?=^\\.[A-Z][A-Z ]+\\.\\.\\.|$(?![\\s\\S]))`, 'm').exec(seg);
+    if (!m) return null;
+    const body = m[2].replace(/\n(?!\n)/g, ' ').replace(/\n+/g, '\n').replace(/ +/g, ' ').trim();
+    return { when: m[1].replace(/\.$/, '').trim(), text: body };
+  };
+  return { day1: sec('DAY ONE'), days2to7: sec('DAYS? TWO THROUGH SEVEN') };
+}
+
+export async function getHWO(office, zone) {
+  const list = await getJSON(`${NWS}/products/types/HWO/locations/${office}`);
+  const first = (list['@graph'] || [])[0];
+  if (!first) return null;
+  const prod = await getJSON(`${NWS}/products/${first.id}`);
+  return { issued: prod.issuanceTime || first.issuanceTime, ...parseHWO(prod.productText || '', zone) };
+}
+
+// Local outlook extras for BRIEF: SPC day 2-3 hazards, day 4-8, WPC excessive rainfall.
+export async function getBriefLocal(lat, lon) {
+  const ids = await spcLayers();
+  const id = n => ids[n.toLowerCase()];
+  const maxDn = rows => (rows && rows.length ? Math.max(...rows.map(a => +a.dn || 0)) : 0);
+  const probs = rows => {
+    if (!rows || !rows.length) return null;
+    rows.sort((a, b) => (b.dn || 0) - (a.dn || 0));
+    return probText(rows[0]);
+  };
+  const q = n => pointMax(SPC_GIS, id(n), lat, lon).catch(() => null);
+  const [t2, w2, h2, p3, ...rest] = await Promise.all([
+    q('Day 2 Probabilistic Tornado Outlook'), q('Day 2 Probabilistic Wind Outlook'), q('Day 2 Probabilistic Hail Outlook'),
+    q('Day 3 Probabilistic Outlook'),
+    ...[4, 5, 6, 7, 8].map(d => q(`Day ${d} Probabilistic Outlook`)),
+    ...[0, 1, 2].map(i => pointMax(WPC_GIS, i, lat, lon).catch(() => null)),
+  ]);
+  const d48 = rest.slice(0, 5).map((r, i) => ({ day: i + 4, pct: maxDn(r) >= 15 ? maxDn(r) : null }));
+  const ero = rest.slice(5).map((r, i) => ({ day: i + 1, cat: r == null ? undefined : ERO_CATS[maxDn(r)] || null }));
+  return {
+    d2: { tornado: probs(t2), wind: probs(w2), hail: probs(h2) },
+    d3: { any: probs(p3) },
+    d48, ero,
+  };
+}
+
+export async function getNational(server) {
+  if (!server) throw new Error('no push server set');
+  return getJSON(`${server}/brief`);
 }
 
 // ---------- Open-Meteo model data ----------

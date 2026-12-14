@@ -1,8 +1,8 @@
 // Browser side of push notifications: subscribe through the service worker and keep the
 // server's copy of places and preferences in step with the app.
 
-import { PUSH_URL } from './config.js?v=202612141234';
-import { settings } from './store.js?v=202612141234';
+import { PUSH_URL } from './config.js?v=202612141304';
+import { settings } from './store.js?v=202612141304';
 
 export const serverUrl = () => (settings.pushServer || PUSH_URL || '').replace(/\/+$/, '');
 
@@ -69,4 +69,10 @@ export async function test() {
   const sub = await subscription();
   if (!sub) throw new Error('Not subscribed on this device');
   return post('/test', { endpoint: sub.endpoint });
+}
+
+export async function briefTest() {
+  const sub = await subscription();
+  if (!sub) throw new Error('Not subscribed on this device');
+  return post('/brief-test', { endpoint: sub.endpoint });
 }

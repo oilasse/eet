@@ -4,13 +4,17 @@
 //        POST /subscribe     save or update a subscription and its preferences
 //        POST /unsubscribe   remove a subscription
 //        POST /test          send a test notification
+//        GET /brief          national + tropical data for the BRIEF panel (cached 10 minutes)
+//        POST /brief-test    send this device's morning brief now
 // Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
-//        check 15-minute model precipitation for "rain/snow soon".
+//        check 15-minute model precipitation for "rain/snow soon"; once a day at each
+//        subscription's chosen time, send the morning brief.
 //
 // Storage (KV namespace bound as SUBS): "vapid" holds the server's own key pair, created on
-// first use; "sub:<id>" holds one subscription record.
+// first use; "sub:<id>" holds one subscription record; "brief:national" caches /brief.
 
 import { generateVapid, sendPush } from './webpush.js';
+import { national, briefDue, briefPush } from './brief.js';
 
 const UA = 'EET push server (github.com/oilasse/eet)';
 const SUBJECT = 'https://github.com/oilasse/eet';
@@ -238,6 +242,17 @@ export async function runChecks(env, now = Date.now()) {
           }
         }
       }
+      // morning brief (not in precipitation runs, to stay under the per-run request limit)
+      const day = !doPrecip && briefDue(rec, now);
+      if (day) {
+        try {
+          const msg = await briefPush(rec, env, now);
+          await send(msg);
+          rec.briefDay = day; changed = true;
+        } catch (e) {
+          if (e.gone) throw e;                              // data trouble: try again next run
+        }
+      }
     } catch (e) {
       if (e.gone) { await env.SUBS.delete(key); continue; }
     }
@@ -254,6 +269,13 @@ function cleanPlaces(list) {
     .map(p => ({ name: String(p.name || 'Place').slice(0, 40), lat: +(+p.lat).toFixed(4), lon: +(+p.lon).toFixed(4) }));
 }
 
+function cleanBrief(b) {
+  if (!b || typeof b !== 'object') return { on: false };
+  const [p] = cleanPlaces(b.place ? [b.place] : []);
+  const time = /^\d{1,2}:\d{2}$/.test(String(b.time)) ? String(b.time).padStart(5, '0') : '07:55';
+  return { on: !!b.on, time, place: p || null, units: b.units === 'metric' ? 'metric' : 'us' };
+}
+
 export default {
   async fetch(req, env) {
     const headers = cors(req, env);
@@ -263,6 +285,9 @@ export default {
       if (url.pathname === '/vapid' && req.method === 'GET') {
         const v = await getVapid(env);
         return json({ publicKey: v.publicKey }, 200, headers);
+      }
+      if (url.pathname === '/brief' && req.method === 'GET') {
+        return json(await national(env), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
       }
       if (req.method !== 'POST') return json({ error: 'not found' }, 404, headers);
       const body = await req.json().catch(() => ({}));
@@ -282,12 +307,24 @@ export default {
           },
           quiet: { on: !!body.quiet?.on, start: String(body.quiet?.start || '22:00').slice(0, 5), end: String(body.quiet?.end || '07:00').slice(0, 5) },
           tz: String(body.tz || 'UTC').slice(0, 64),
+          brief: cleanBrief(body.brief),
+          briefDay: old.briefDay,
+          briefMeta: old.briefMeta,
           sent: old.sent || {},
           wet: old.wet || {},
           updated: Date.now(),
         };
         await env.SUBS.put(key, JSON.stringify(rec));
         return json({ ok: true, places: rec.places.length }, 200, headers);
+      }
+      if (url.pathname === '/brief-test') {
+        const rec = await env.SUBS.get(key, 'json');
+        if (!rec) return json({ error: 'not subscribed' }, 404, headers);
+        if (!rec.brief?.place) return json({ error: 'no place for the brief' }, 400, headers);
+        const msg = await briefPush(rec, env);
+        const status = await sendPush(rec.subscription, msg, await getVapid(env), SUBJECT, { urgency: 'normal', topic: 'brief' });
+        await env.SUBS.put(key, JSON.stringify(rec));          // keeps the cached NWS point lookup
+        return json({ ok: status < 300, status, body: msg.body }, 200, headers);
       }
       if (url.pathname === '/unsubscribe') {
         await env.SUBS.delete(key);
