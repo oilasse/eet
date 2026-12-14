@@ -1,16 +1,17 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612140331';
-import { load, save, settings, saveSettings } from './store.js?v=202612140331';
-import * as api from './api.js?v=202612140331';
-import * as P from './panels.js?v=202612140331';
-import * as audio from './audio.js?v=202612140331';
-import { pressureNum, fmtTempC } from './units.js?v=202612140331';
-import { Grid, Screen } from './grid.js?v=202612140331';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612140331';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612140331';
-import { stormText } from './panels.js?v=202612140331';
-import { AsciiRadar, OFFSETS, LEVELS } from './asciiradar.js?v=202612140331';
-import * as std from './radar.js?v=202612140331';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612140331';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour } from './util.js?v=202612141213';
+import { load, save, settings, saveSettings } from './store.js?v=202612141213';
+import * as api from './api.js?v=202612141213';
+import * as P from './panels.js?v=202612141213';
+import * as audio from './audio.js?v=202612141213';
+import { pressureNum, fmtTempC } from './units.js?v=202612141213';
+import { Grid, Screen } from './grid.js?v=202612141213';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141213';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141213';
+import { stormText } from './panels.js?v=202612141213';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141213';
+import * as std from './radar.js?v=202612141213';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141213';
+import * as push from './push.js?v=202612141213';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -18,6 +19,7 @@ if (!settings.radarMode) settings.radarMode = 'ascii';
 const state = {
   loc: load('loc', null),
   favs: load('favs', []),
+  home: load('home', null),
   meta: null, stations: null,
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
   grid: null, storm: null, favAlerts: null, outlook: null,
@@ -42,7 +44,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts'];
 
 const screenEl = $('#screen');
@@ -98,7 +100,7 @@ function computeLayout() {
   const phone = cols < 70;
   const hb = phone ? 5 : 7;                  // header box height
   const tabW = cols - 4;
-  const tabLines = flow(tabItems(phone), tabW, 1).length;
+  const tabLines = flow(tabItems(phone), tabW, phone ? 0 : 1).length;
   const tabRow = 1 + hb + (phone ? 1 : 0);   // phone gets a full-width location row
   const sepTop = tabRow + tabLines;
   const logN = phone ? 2 : 3;
@@ -185,7 +187,7 @@ function compose() {
   if (l.sideW) G.vline(l.sepTop, l.div, l.sepLog - l.sepTop);
   drawHeader(G);
   // tabs
-  flow(tabItems(l.phone), l.tabW, 1).forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
+  flow(tabItems(l.phone), l.tabW, l.phone ? 0 : 1).forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
   // body
   if (state.panel === 'radar') drawRadar(G);
   else {
@@ -302,8 +304,17 @@ function drawRadar(G) {
     lead ? seg(` +${lead} MIN FORECAST `, 'inv') : seg(off ? ` -${off} MIN ` : ' LATEST ', 'hi'),
     btn('+', 'r:in'), btn('-', 'r:out'), btn('CENTER', 'r:center'),
     btn(ascii_ ? 'STANDARD' : 'ASCII', 'r:mode'),
+    btn(settings.radarTint === 'true' ? 'AMBER' : 'COLOR', 'r:tint'),
   ], w);
-  const legendItems = ascii_
+  radar.color = settings.radarTint === 'true';
+  const legendItems = ascii_ && radar.color
+    ? [
+      [seg('light ', 'dim'), ...COLOR_LEGEND.map(([c]) => seg(' ', c)), seg(' intense', 'dim')],
+      [seg('X', 'inv'), seg(' you', 'dim')],
+      [seg('H', 'inv'), seg(' home', 'dim')],
+      [seg('  ', 'inv'), seg(' warning', 'dim')],
+    ]
+    : ascii_
     ? [
       ...LEVELS.map(([c, name], i) => [seg(c, i === 0 ? 'mid' : i === 1 ? '' : 'hi'), seg(` ${name}`, 'dim')]),
       [seg('X', 'inv'), seg(' you', 'dim')],
@@ -327,7 +338,7 @@ function drawRadar(G) {
     wrap('Set a location first.', w, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0, ln, w));
   } else if (ascii_) {
     mapEl.hidden = true;
-    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}`;
+    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}|${radar.color}`;
     if (radarCache.key !== key) radarCache = { key, res: radar.render(w, mh) };
     const res = radarCache.res;
     res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
@@ -419,7 +430,16 @@ async function requestWake() {
   } catch { wakeLock = null; }
 }
 
+let beforeClock = null;
 function setClock(on) {
+  if (on && !clockOn && state.home && !samePlace(state.loc, state.home)) {
+    beforeClock = state.loc;
+    setLocation({ ...state.home }, false);
+  } else if (!on && clockOn && beforeClock) {
+    const back = beforeClock;
+    beforeClock = null;
+    setLocation(back, false);
+  }
   clockOn = on;
   save('clockOn', on);
   exitUntil = on ? Date.now() + 4000 : 0;
@@ -576,6 +596,7 @@ function act(a) {
     return;
   }
   if (kind === 'link') return window.open(arg, '_blank', 'noopener');
+  if (kind === 'rename') { cmdEl.value = `${arg} `; cmdEl.focus(); cmdEl.setSelectionRange(cmdEl.value.length, cmdEl.value.length); return draw(); }
   if (kind === 'search') { cmdEl.value = 'LOC '; cmdEl.focus(); cmdEl.setSelectionRange(4, 4); return draw(); }
   if (kind === 'scroll') {
     const h = takeoverAlerts.length ? layout.takeoverBody.h : layout.body.h;
@@ -605,6 +626,7 @@ function act(a) {
     if (arg === 'out') { if (ascii_) radar.zoom(1.6); else std.zoomBy(-1); draw(); }
     if (arg === 'center') { radar.recenter(); std.recenter(); draw(); }
     if (arg === 'mode') setOpt('radarMode', ascii_ ? 'standard' : 'ascii');
+    if (arg === 'tint') { setOpt('radarTint', settings.radarTint === 'true' ? 'amber' : 'true'); radarCache.key = null; }
   }
 }
 
@@ -745,6 +767,11 @@ const jobs = {
   },
   async radar() { radar.refresh(); std.refreshRadar(); },
   async grid() { state.grid = await api.getGrid(state.meta.gridUrl); },
+  async hist() {
+    if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
+    const id = state.obs?.station?.id || state.stations[0]?.id;
+    state.hist = await api.getObsHistory(id);
+  },
   async storm() {
     radar.refresh();
     for (let i = 0; i < 20; i++) {
@@ -806,9 +833,147 @@ const jobs = {
   },
 };
 
+const samePlace = (a, b) => a && b && Math.abs(a.lat - b.lat) < 1e-4 && Math.abs(a.lon - b.lon) < 1e-4;
+
+// saved places to watch for alerts: home first, then favorites, minus the current location
 function otherFavs() {
-  if (!state.loc) return state.favs;
-  return state.favs.filter(f => Math.abs(f.lat - state.loc.lat) > 1e-4 || Math.abs(f.lon - state.loc.lon) > 1e-4);
+  const all = [...(state.home ? [state.home] : []), ...state.favs.filter(f => !samePlace(f, state.home))];
+  return all.filter(f => !samePlace(f, state.loc));
+}
+
+// places drawn on the radar: H for home, 1-9 for favorites
+function radarPlaces() {
+  const out = [];
+  if (state.home) out.push({ label: 'H', name: state.home.name, lat: state.home.lat, lon: state.home.lon });
+  state.favs.slice(0, 9).forEach((f, i) => { if (!samePlace(f, state.home)) out.push({ label: String(i + 1), name: f.name, lat: f.lat, lon: f.lon }); });
+  return out;
+}
+
+function syncPlaces() {
+  radar.setPlaces(radarPlaces());
+  std.setPlaces(radarPlaces());
+  pushSync();
+}
+
+// ------------------------------------------------------------------ push notifications
+const placeKey = p => `${p.lat.toFixed(4)},${p.lon.toFixed(4)}`;
+
+function pushBody() {
+  const ps = settings.push;
+  const places = [];
+  const base = state.home || state.loc;
+  if (base) places.push({ name: state.home ? state.home.name : base.name, lat: base.lat, lon: base.lon });
+  for (const f of state.favs) if (ps.places[placeKey(f)] && !samePlace(f, base)) places.push({ name: f.name, lat: f.lat, lon: f.lon });
+  let tz = 'UTC';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* keep UTC */ }
+  return { places, types: ps.types, quiet: ps.quiet, tz };
+}
+
+let pushT = 0;
+function pushSync() {
+  if (!settings.push?.on) return;
+  clearTimeout(pushT);
+  pushT = setTimeout(async () => {
+    try {
+      const r = await push.update(pushBody());
+      if (r) { state.pushStatus = `Watching ${r.places} place(s). Updated ${clockNow()}.`; invalidate(); }
+    } catch (e) {
+      state.pushStatus = `Push server update failed: ${e.message}`;
+      invalidate();
+    }
+  }, 1200);
+}
+
+function savePush() { saveSettings(); invalidate(); pushSync(); }
+
+async function pushCommand(A, arg) {
+  const ps = settings.push;
+  if (A === 'ON') {
+    const s = push.support();
+    if (s !== 'ok') { log(s === 'install' ? 'Add EET to your Home Screen first, then enable push there.' : s === 'noserver' ? 'Set the push server first: PUSH SERVER <address>' : 'This browser cannot receive push notifications.'); return show('sys'); }
+    state.pushStatus = 'Asking for permission...';
+    invalidate();
+    try {
+      const r = await push.enable(pushBody());
+      ps.on = true;
+      saveSettings();
+      state.pushStatus = `Push on. Watching ${r.places} place(s).`;
+      log('Push notifications on');
+    } catch (e) {
+      state.pushStatus = `Could not turn on push: ${e.message}`;
+      log(state.pushStatus);
+    }
+    return invalidate();
+  }
+  if (A === 'OFF') {
+    ps.on = false;
+    saveSettings();
+    try { await push.disable(); } catch { /* already gone */ }
+    state.pushStatus = 'Push off on this device.';
+    log('Push notifications off');
+    return invalidate();
+  }
+  if (A === 'TEST') {
+    try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status})`); } catch (e) { log(`Test push failed: ${e.message}`); }
+    return;
+  }
+  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP)\s+(ON|OFF)$/.exec(A);
+  if (m) { ps.types[m[1].toLowerCase()] = m[2] === 'ON'; return savePush(); }
+  m = /^PLACE\s+(\d+)\s+(ON|OFF)$/.exec(A);
+  if (m) {
+    const f = state.favs[+m[1] - 1];
+    if (!f) return log(`No favorite ${m[1]}.`);
+    if (m[2] === 'ON') ps.places[placeKey(f)] = true; else delete ps.places[placeKey(f)];
+    return savePush();
+  }
+  m = /^QUIET\s+(ON|OFF)$/.exec(A);
+  if (m) { ps.quiet.on = m[1] === 'ON'; return savePush(); }
+  m = /^QUIET\s+(\d{1,2}):?(\d{2})\s+(\d{1,2}):?(\d{2})$/.exec(A);
+  if (m) {
+    const t = (h, mm) => `${String(+h % 24).padStart(2, '0')}:${mm}`;
+    Object.assign(ps.quiet, { on: true, start: t(m[1], m[2]), end: t(m[3], m[4]) });
+    log(`Quiet hours ${ps.quiet.start}-${ps.quiet.end}`);
+    return savePush();
+  }
+  m = /^SERVER\s+(\S+)$/i.exec(arg);
+  if (m) {
+    if (!/^https:\/\//.test(m[1])) return log('The push server address must start with https://');
+    settings.pushServer = m[1].replace(/\/+$/, '');
+    saveSettings();
+    log(`Push server set: ${settings.pushServer}`);
+    return invalidate();
+  }
+  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip> ON|OFF, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
+  show('sys');
+}
+
+function setHome(place) {
+  state.home = place ? { name: place.name, lat: place.lat, lon: place.lon } : null;
+  save('home', state.home);
+  state.updated.favAlerts = 0;
+  syncPlaces();
+  invalidate();
+}
+
+function renamePlace(which, name) {
+  name = name.trim();
+  if (!name) return log('Give a name, e.g. FAV NAME 2 Work');
+  if (which === 'home') {
+    if (!state.home) return log('No home set.');
+    if (samePlace(state.loc, state.home)) { state.loc.name = name; save('loc', state.loc); }
+    state.home.name = name;
+    save('home', state.home);
+  } else {
+    const f = state.favs[which];
+    if (!f) return log(`No favorite ${which + 1}.`);
+    if (samePlace(state.loc, f)) { state.loc.name = name; save('loc', state.loc); }
+    if (samePlace(state.home, f)) { state.home.name = name; save('home', state.home); }
+    f.name = name;
+    save('favs', state.favs);
+  }
+  log(`Renamed to ${name}`);
+  syncPlaces();
+  invalidate();
 }
 
 // ------------------------------------------------------------------ offline snapshot
@@ -869,7 +1034,7 @@ async function tick(force = false) {
   let obsRan = false;
   for (const key of Object.keys(EVERY)) {
     if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar') continue;
-    if (key === 'grid' && state.panel !== 'meteo') continue;
+    if ((key === 'grid' || key === 'hist') && state.panel !== 'meteo') continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
     if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
@@ -885,7 +1050,7 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, errors: {}, updated: {}, ok: {}, scroll: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, hist: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, errors: {}, updated: {}, ok: {}, scroll: {} });
   centeredFor = null;
   if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);
@@ -985,6 +1150,7 @@ function saveFav(name) {
   save('favs', state.favs);
   log(`Saved favorite ${state.favs.length}: ${f.name}`);
   state.updated.favAlerts = 0;
+  syncPlaces();
   invalidate();
 }
 
@@ -1002,7 +1168,7 @@ function summary(panel) {
 function setOpt(key, val) {
   settings[key] = val;
   saveSettings();
-  if (key === 'radarTint') std.applyTint();
+  if (key === 'radarTint') { std.applyTint(); radarCache.key = null; }
   if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; if (frame >= OFFSETS.length) setFrame(OFFSETS.length - 1); }
   invalidate();
 }
@@ -1022,8 +1188,32 @@ function exec(raw) {
     if (A === 'LIST') return show('loc');
     return search(arg);
   }
+  if (C === 'HOME') {
+    if (!arg) {
+      if (!state.home) { log('No home set. Use SET HOME on the place you want.'); return show('loc'); }
+      return setLocation({ ...state.home });
+    }
+    if (A === 'CLEAR') { setHome(null); return log('Home cleared'); }
+    if (A.startsWith('NAME')) return renamePlace('home', arg.slice(4));
+    if (A === 'SET') return exec('SET HOME');
+    return log('Usage: HOME, HOME NAME <name>, HOME CLEAR');
+  }
+  if (C === 'SET' && A === 'HOME') {
+    if (!state.loc) return log('Set a location first.');
+    setHome(state.loc);
+    return log(`Home set: ${state.loc.name}`);
+  }
   if (C === 'FAV' || C === 'FAVS') {
     if (!arg) return show('loc');
+    const nm = /^NAME\s+(\d+)\s*(.*)$/i.exec(arg);
+    if (nm) return renamePlace(+nm[1] - 1, nm[2]);
+    const hm = /^HOME\s+(\d+)$/.exec(A);
+    if (hm) {
+      const f = state.favs[+hm[1] - 1];
+      if (!f) return log(`No favorite ${hm[1]}.`);
+      setHome(f);
+      return log(`Home set: ${f.name}`);
+    }
     const del = /^DEL(ETE)?\s+(\d+)$/.exec(A);
     if (del) {
       const i = +del[2] - 1;
@@ -1031,6 +1221,7 @@ function exec(raw) {
       const [f] = state.favs.splice(i, 1);
       save('favs', state.favs);
       log(`Deleted favorite: ${f.name}`);
+      syncPlaces();
       return invalidate();
     }
     const i = parseInt(A, 10) - 1;
@@ -1048,6 +1239,7 @@ function exec(raw) {
   }
   if (C === 'RADAR' && (A === 'ASCII' || A === 'STANDARD')) { setOpt('radarMode', A.toLowerCase()); return show('radar'); }
   if (C === 'TEST' && A === 'ALARM') return testAlarm();
+  if (C === 'PUSH') return pushCommand(A, arg);
   if (C === 'CLOCK') return setClock(true);
   if (C === 'REFRESH') { log('Refreshing all data'); return tick(true); }
   if (C === 'CLEAR' || C === 'CLS') { logLines.length = 0; return draw(); }
@@ -1122,7 +1314,9 @@ setInterval(() => { if (!takeoverAlerts.length) draw(); }, 350);
 setInterval(() => { if (takeoverAlerts.length) { flash = !flash; draw(); } }, 500);
 
 // ------------------------------------------------------------------ start
+if (state.home && !samePlace(state.loc, state.home)) { state.loc = { ...state.home }; save('loc', state.loc); }
 loadSnap();
+syncPlaces();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 window.addEventListener('online', () => { draw(); tick(true); });
 window.addEventListener('offline', draw);

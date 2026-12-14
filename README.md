@@ -21,6 +21,10 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
 - **Loc:** device location or city/ZIP search, plus saved favorites
 - **Clock:** a bedside clock in big block digits with seconds, date, conditions, the next 6 hours and any nearby rain. Dims to dark amber between sunset and sunrise, keeps the screen awake where the browser allows it, drifts a few cells each minute to avoid burn-in, silences watch chimes (warnings still take over), and reopens in clock mode if it was left on. Tap to show `[ EXIT CLOCK ]`.
+- **Home and favorites:** set a home (`SET HOME`); EET opens there, the clock uses it, and push always covers it. Rename places with `FAV NAME <n> <name>`. Home (`H`) and favorites (`1`-`9`) are marked on both radar modes.
+- **Station history:** the past 24 hours from your station at the top of METEO: temperature and dew point, pressure, wind and gusts, hourly rain, and a summary.
+- **True-color radar:** `[ COLOR ]` on the radar switches both modes to the standard reflectivity colors; ASCII mode draws solid colored blocks.
+- **Push notifications:** warnings, watches, storm arrival times and rain/snow soon, sent by a free Cloudflare Worker in `worker/`. Setup: [docs/PUSH-SETUP.md](docs/PUSH-SETUP.md).
 - **Home-screen app:** in Safari, Share > Add to Home Screen. It opens full-screen, and opened offline it shows the last data with its time. (iPhone keeps a home-screen app's settings and favorites separate from Safari's.)
 - Command line, CRT effects, synthesized terminal sounds, US or metric units
 
@@ -42,6 +46,11 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `METEO` | Seven-day meteogram |
 | `MODELS` | Model comparison, ensembles, sounding |
 | `CLOCK` | Bedside clock mode |
+| `HOME` / `SET HOME` / `HOME NAME <name>` | Home location |
+| `FAV NAME <n> <name>` / `FAV HOME <n>` | Rename a favorite / make it home |
+| `PUSH ON` / `OFF` / `TEST` | Push notifications on this device |
+| `PUSH QUIET 22:00 07:00` | Quiet hours |
+| `PUSH SERVER <url>` | Push server address |
 | `HELP` | Command list |
 
 On a desktop, typing anywhere goes to the command line, and the up and down arrows recall earlier commands. PgUp/PgDn, the mouse wheel or dragging scrolls a panel. Every bracketed `[ BUTTON ]` can be clicked or tapped.
@@ -98,7 +107,9 @@ js/asciiradar.js   ASCII radar (samples radar tiles into character cells)
 js/nowcast.js      radar motion field and forward projection
 js/models.js       model comparison, ensembles, sounding and parcel physics
 js/radar.js        standard Leaflet radar map
-sw.js              offline support for the home-screen app
+sw.js              offline support and push notification display
+js/push.js         push subscription (browser side)
+worker/            push server (Cloudflare Worker) and its deploy workflow
 manifest.webmanifest  home-screen app name and icons
 js/api.js          data sources
 js/ascii.js        ASCII icons, block font, charts, compass, logo

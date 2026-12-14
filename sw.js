@@ -2,27 +2,29 @@
 // connection. Weather data is not cached here; the app keeps its last good data itself.
 // tools/bump-version.sh updates the ?v= tags below along with the rest of the site.
 
-const VERSION = '?v=202612140331';
+const VERSION = '?v=202612141213';
 const CACHE = 'eet-' + VERSION.slice(3);
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/eet.css?v=202612140331',
-  './js/api.js?v=202612140331',
-  './js/ascii.js?v=202612140331',
-  './js/asciiradar.js?v=202612140331',
-  './js/audio.js?v=202612140331',
-  './js/grid.js?v=202612140331',
-  './js/main.js?v=202612140331',
-  './js/models.js?v=202612140331',
-  './js/nowcast.js?v=202612140331',
-  './js/panels.js?v=202612140331',
-  './js/radar.js?v=202612140331',
-  './js/store.js?v=202612140331',
-  './js/text.js?v=202612140331',
-  './js/units.js?v=202612140331',
-  './js/util.js?v=202612140331',
+  './css/eet.css?v=202612141213',
+  './js/api.js?v=202612141213',
+  './js/ascii.js?v=202612141213',
+  './js/asciiradar.js?v=202612141213',
+  './js/audio.js?v=202612141213',
+  './js/grid.js?v=202612141213',
+  './js/main.js?v=202612141213',
+  './js/models.js?v=202612141213',
+  './js/push.js?v=202612141213',
+  './js/config.js?v=202612141213',
+  './js/nowcast.js?v=202612141213',
+  './js/panels.js?v=202612141213',
+  './js/radar.js?v=202612141213',
+  './js/store.js?v=202612141213',
+  './js/text.js?v=202612141213',
+  './js/units.js?v=202612141213',
+  './js/util.js?v=202612141213',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/topojson-client.min.js',
@@ -44,6 +46,30 @@ self.addEventListener('activate', e => {
       .then(keys => Promise.all(keys.filter(k => k.startsWith('eet-') && k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// push notifications from the EET push server
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'EET', body: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.title || 'Exterior Environment Terminal', {
+    body: d.body || '',
+    tag: d.tag || undefined,
+    renotify: !!d.renotify,
+    requireInteraction: !!d.sticky,
+    icon: 'assets/icon-192.png',
+    badge: 'assets/icon-192.png',
+    data: { url: './' },
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const all = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of all) if ('focus' in c) return c.focus();
+    return self.clients.openWindow('./');
+  })());
 });
 
 self.addEventListener('fetch', e => {

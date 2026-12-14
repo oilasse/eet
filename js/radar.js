@@ -3,9 +3,9 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612140331';
-import { esc, fmtTime } from './util.js?v=202612140331';
-import { getSPCPolygons } from './api.js?v=202612140331';
+import { settings } from './store.js?v=202612141213';
+import { esc, fmtTime } from './util.js?v=202612141213';
+import { getSPCPolygons } from './api.js?v=202612141213';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -136,8 +136,22 @@ export function initRadar(container) {
   map.createPane('lines').style.zIndex = 400;
   map.createPane('warn').style.zIndex = 450;
   map.setView([39, -97], 4);
+  setPlaces(places);
   loadBoundaries().catch(() => {});
   buildFrames();
+}
+
+let placeLayer = null;
+let places = [];
+export function setPlaces(list) {
+  places = list;
+  if (!map) return;
+  if (placeLayer) placeLayer.remove();
+  placeLayer = L.layerGroup(list.map(p => L.marker([p.lat, p.lon], {
+    pane: 'warn',
+    interactive: false,
+    icon: L.divIcon({ className: 'eet-place', html: `<b>${esc(p.label)}</b> ${esc(p.name.split(',')[0])}`, iconSize: null, iconAnchor: [7, 9] }),
+  }))).addTo(map);
 }
 
 export function applyTint() {

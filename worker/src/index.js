@@ -1,0 +1,311 @@
+// EET push server (Cloudflare Worker).
+//
+// HTTP:  GET /vapid          public VAPID key for the browser to subscribe with
+//        POST /subscribe     save or update a subscription and its preferences
+//        POST /unsubscribe   remove a subscription
+//        POST /test          send a test notification
+// Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
+//        check 15-minute model precipitation for "rain/snow soon".
+//
+// Storage (KV namespace bound as SUBS): "vapid" holds the server's own key pair, created on
+// first use; "sub:<id>" holds one subscription record.
+
+import { generateVapid, sendPush } from './webpush.js';
+
+const UA = 'EET push server (github.com/oilasse/eet)';
+const SUBJECT = 'https://github.com/oilasse/eet';
+const MAX_PLACES = 10;
+const DAY = 86400e3;
+
+// ------------------------------------------------------------------ helpers
+function cors(req, env) {
+  const origin = req.headers.get('Origin') || '';
+  const allowed = (env.ALLOWED_ORIGINS || 'https://oilasse.github.io').split(',').map(s => s.trim());
+  const ok = allowed.includes(origin) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+  return {
+    'Access-Control-Allow-Origin': ok ? origin : allowed[0],
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    Vary: 'Origin',
+  };
+}
+
+const json = (data, status, headers) => new Response(JSON.stringify(data), { status, headers: { 'Content-Type': 'application/json', ...headers } });
+
+async function sha(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].slice(0, 16).map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function getVapid(env) {
+  let v = await env.SUBS.get('vapid', 'json');
+  if (!v) {
+    v = await generateVapid();
+    await env.SUBS.put('vapid', JSON.stringify(v));
+  }
+  return v;
+}
+
+const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+export const compass = deg => DIRS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+
+function localTime(ms, tz) {
+  try {
+    return new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(/ /g, ' ');
+  } catch {
+    return new Date(ms).toISOString().slice(11, 16) + ' UTC';
+  }
+}
+
+export function inQuiet(rec, now = Date.now()) {
+  const q = rec.quiet;
+  if (!q || !q.on) return false;
+  let hm;
+  try {
+    hm = new Intl.DateTimeFormat('en-GB', { timeZone: rec.tz || 'UTC', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(now));
+  } catch { return false; }
+  const mins = s => { const [h, m] = s.split(':').map(Number); return (h % 24) * 60 + (m || 0); };
+  const t = mins(hm), a = mins(q.start || '22:00'), b = mins(q.end || '07:00');
+  return a <= b ? t >= a && t < b : t >= a || t < b;
+}
+
+// ------------------------------------------------------------------ storm arrival
+// NWS warnings carry "time...mot...loc": e.g.
+// "2026-12-14T21:58:00-00:00...storm...238DEG...27KT...30.43,-97.95"
+// The direction is where the storm is moving FROM. Returns the storm's present position
+// relative to the place, its motion and, if it is heading at the place, an arrival time.
+export function arrival(alert, place, now = Date.now()) {
+  const d = alert.parameters?.eventMotionDescription?.[0];
+  if (!d) return null;
+  const m = /^(.+?)\.\.\..*?\.\.\.(\d+)DEG\.\.\.(\d+)KT\.\.\.(.+)$/.exec(d.trim());
+  if (!m) return null;
+  const t0 = Date.parse(m[1]);
+  const from = +m[2], kt = +m[3];
+  const pts = m[4].trim().split(/\s+/).map(p => p.split(',').map(Number)).filter(p => p.length === 2 && p.every(Number.isFinite));
+  if (!pts.length || !Number.isFinite(t0)) return null;
+  const lat = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+  const lon = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const kx = 111.32 * Math.cos((place.lat * Math.PI) / 180), ky = 110.57;
+  const kmh = kt * 1.852;
+  const toward = ((from + 180) % 360) * (Math.PI / 180);
+  const vx = kmh * Math.sin(toward), vy = kmh * Math.cos(toward);
+  const hrs = Math.max(0, (now - t0) / 3600e3);
+  const sx = (lon - place.lon) * kx + vx * hrs, sy = (lat - place.lat) * ky + vy * hrs;   // storm now, km
+  const dist = Math.hypot(sx, sy);
+  const res = { distKm: dist, bearing: (Math.atan2(sx, sy) * 180) / Math.PI, toward: (from + 180) % 360, kmh, etaMin: null };
+  if (kmh > 1) {
+    const ux = vx / kmh, uy = vy / kmh;
+    const along = -(sx * ux + sy * uy);              // distance still to travel toward the place
+    const cross = Math.abs(sx * uy - sy * ux);
+    if (along > 0 && cross < 8) res.etaMin = Math.round((along / kmh) * 60);
+  }
+  if (dist < 3) res.etaMin = 0;
+  return res;
+}
+
+export function warningBody(alert, place, now = Date.now(), tz) {
+  const parts = [];
+  const a = arrival(alert, place, now);
+  if (a) {
+    const mi = Math.round(a.distKm / 1.609);
+    const pos = a.etaMin === 0 ? 'Storm at your location' : `Storm ${mi} mi ${compass(a.bearing)}`;
+    let s = `${pos}, moving ${compass(a.toward)} ${Math.round(a.kmh / 1.609)} mph`;
+    if (a.etaMin) s += `, arriving ~${a.etaMin} min`;
+    parts.push(s);
+  }
+  const p = alert.parameters || {};
+  if (p.tornadoDetection?.[0]) parts.push(`Tornado ${p.tornadoDetection[0].toLowerCase()}`);
+  if (p.maxHailSize?.[0] && Number(p.maxHailSize[0]) > 0) parts.push(`Hail up to ${p.maxHailSize[0]} in`);
+  if (p.maxWindGust?.[0]) parts.push(`Gusts to ${p.maxWindGust[0].replace('MPH', ' mph')}`);
+  const end = alert.ends || alert.expires;
+  if (end) parts.push(`Until ${localTime(Date.parse(end), tz)}`);
+  return { body: parts.join('. '), arrival: a };
+}
+
+// ------------------------------------------------------------------ data
+async function nwsAlerts(place) {
+  const url = `https://api.weather.gov/alerts/active?point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
+  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/geo+json' } });
+  if (!r.ok) throw new Error(`NWS ${r.status}`);
+  const j = await r.json();
+  return (j.features || []).map(f => f.properties);
+}
+
+async function soonPrecip(place) {
+  const q = new URLSearchParams({
+    latitude: place.lat.toFixed(4), longitude: place.lon.toFixed(4),
+    minutely_15: 'precipitation,snowfall', forecast_minutely_15: '12', past_minutely_15: '1',
+    timeformat: 'unixtime', timezone: 'GMT',
+  });
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { headers: { 'User-Agent': UA } });
+  if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
+  const j = await r.json();
+  return j.minutely_15;
+}
+
+// Decide whether rain or snow is about to start. Returns {kind, minutes} or {dry: true}.
+export function precipSoon(m, now = Date.now()) {
+  if (!m || !m.time) return null;
+  const t = m.time.map(x => x * 1000);
+  let i0 = t.findIndex(x => x + 15 * 60e3 > now);
+  if (i0 < 0) return null;
+  const pr = m.precipitation || [], sn = m.snowfall || [];
+  const wetNow = (pr[i0] ?? 0) >= 0.1;
+  for (let i = i0 + 1; i < Math.min(t.length, i0 + 5); i++) {     // next hour
+    if ((pr[i] ?? 0) >= 0.2) {
+      if (wetNow) return { wetNow: true };
+      return { kind: (sn[i] ?? 0) > 0.05 ? 'Snow' : 'Rain', minutes: Math.max(5, Math.round((t[i] - now) / 60e3 / 5) * 5) };
+    }
+  }
+  const anySoon = pr.slice(i0, i0 + 9).some(v => (v ?? 0) >= 0.1);  // next two hours
+  return wetNow ? { wetNow: true } : anySoon ? { later: true } : { dry: true };
+}
+
+// ------------------------------------------------------------------ cron
+export async function runChecks(env, now = Date.now()) {
+  const vapid = await getVapid(env);
+  const subs = [];
+  let cursor;
+  do {
+    const page = await env.SUBS.list({ prefix: 'sub:', cursor });
+    for (const k of page.keys) subs.push(k.name);
+    cursor = page.list_complete ? null : page.cursor;
+  } while (cursor);
+  if (!subs.length) return { subs: 0 };
+
+  const records = (await Promise.all(subs.map(k => env.SUBS.get(k, 'json').then(r => r && { key: k, rec: r })))).filter(Boolean);
+  const pkey = p => `${p.lat.toFixed(3)},${p.lon.toFixed(3)}`;
+  const places = new Map();
+  for (const { rec } of records) for (const p of rec.places || []) places.set(pkey(p), p);
+  const list = [...places.values()].slice(0, 20);              // stay well under per-run request limits
+
+  const alerts = new Map();
+  await Promise.all(list.map(async p => { try { alerts.set(pkey(p), await nwsAlerts(p)); } catch { /* try next run */ } }));
+  const doPrecip = Math.floor(now / 60e3) % 10 < 2 && records.some(({ rec }) => rec.types?.precip);
+  const precip = new Map();
+  if (doPrecip) await Promise.all(list.map(async p => { try { precip.set(pkey(p), await soonPrecip(p)); } catch { /* skip */ } }));
+
+  let sent = 0;
+  for (const { key, rec } of records) {
+    let changed = false;
+    rec.sent = rec.sent || {};
+    rec.wet = rec.wet || {};
+    for (const id of Object.keys(rec.sent)) if (now - rec.sent[id] > 2 * DAY) { delete rec.sent[id]; changed = true; }
+    const quiet = inQuiet(rec, now);
+    const types = rec.types || {};
+    const send = async payload => {
+      const status = await sendPush(rec.subscription, payload, vapid, SUBJECT, { urgency: 'high', topic: payload.tag });
+      if (status === 404 || status === 410) throw Object.assign(new Error('gone'), { gone: true });
+      sent++;
+      return status;
+    };
+    try {
+      for (const place of rec.places || []) {
+        const k = pkey(place);
+        for (const a of alerts.get(k) || []) {
+          if (a.messageType === 'Cancel') continue;
+          const isWarn = /Warning$/.test(a.event || ''), isWatch = /Watch$/.test(a.event || '');
+          if (!(isWarn && types.warnings !== false) && !(isWatch && types.watches !== false)) continue;
+          const id = `${k}|${a.id}`;
+          const refs = (a.references || []).map(r => `${k}|${r.identifier || r['@id']}`);
+          const known = rec.sent[id] || refs.some(r => rec.sent[r]);
+          if (known) {
+            // one follow-up when a warned storm is about to arrive
+            if (isWarn && types.arrival !== false && !rec.sent[`${id}|near`]) {
+              const a2 = arrival(a, place, now);
+              if (a2 && a2.etaMin != null && a2.etaMin <= 10) {
+                await send({ title: `${a.event} - ${place.name}`, body: a2.etaMin === 0 ? 'Storm at your location now' : `Storm arriving ~${a2.etaMin} min from the ${compass(a2.bearing)}`, tag: `near-${a.id}`.slice(-60), renotify: true });
+                rec.sent[`${id}|near`] = now; changed = true;
+              }
+            }
+            if (!rec.sent[id]) { rec.sent[id] = now; changed = true; }
+            continue;
+          }
+          if (!isWarn && quiet) continue;                     // held until quiet hours end
+          const { body } = isWarn && types.arrival !== false
+            ? warningBody(a, place, now, rec.tz)
+            : { body: `Until ${localTime(Date.parse(a.ends || a.expires), rec.tz)}` };
+          await send({ title: `${a.event} - ${place.name}`, body, tag: a.id.slice(-60), renotify: true, sticky: isWarn });
+          rec.sent[id] = now; changed = true;
+        }
+        if (doPrecip && types.precip && !quiet) {
+          const s = precipSoon(precip.get(k), now);
+          if (s && s.kind && !rec.wet[k]) {
+            await send({ title: `${s.kind} likely in ~${s.minutes} min - ${place.name}`, body: 'From 15-minute model forecast', tag: `precip-${k}` });
+            rec.wet[k] = now; changed = true;
+          } else if (s && s.dry && rec.wet[k]) {
+            delete rec.wet[k]; changed = true;                // re-arm once it has been dry for a while
+          }
+        }
+      }
+    } catch (e) {
+      if (e.gone) { await env.SUBS.delete(key); continue; }
+    }
+    if (changed) await env.SUBS.put(key, JSON.stringify(rec));
+  }
+  return { subs: records.length, places: list.length, sent };
+}
+
+// ------------------------------------------------------------------ HTTP
+function cleanPlaces(list) {
+  if (!Array.isArray(list)) return [];
+  return list.slice(0, MAX_PLACES)
+    .filter(p => p && Number.isFinite(+p.lat) && Number.isFinite(+p.lon))
+    .map(p => ({ name: String(p.name || 'Place').slice(0, 40), lat: +(+p.lat).toFixed(4), lon: +(+p.lon).toFixed(4) }));
+}
+
+export default {
+  async fetch(req, env) {
+    const headers = cors(req, env);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
+    const url = new URL(req.url);
+    try {
+      if (url.pathname === '/vapid' && req.method === 'GET') {
+        const v = await getVapid(env);
+        return json({ publicKey: v.publicKey }, 200, headers);
+      }
+      if (req.method !== 'POST') return json({ error: 'not found' }, 404, headers);
+      const body = await req.json().catch(() => ({}));
+      const endpoint = body.subscription?.endpoint || body.endpoint;
+      if (!endpoint || !/^https:\/\//.test(endpoint)) return json({ error: 'missing subscription' }, 400, headers);
+      const key = `sub:${await sha(endpoint)}`;
+      if (url.pathname === '/subscribe') {
+        const s = body.subscription;
+        if (!s?.keys?.p256dh || !s?.keys?.auth) return json({ error: 'bad subscription' }, 400, headers);
+        const old = (await env.SUBS.get(key, 'json')) || {};
+        const rec = {
+          subscription: { endpoint: s.endpoint, keys: { p256dh: s.keys.p256dh, auth: s.keys.auth } },
+          places: cleanPlaces(body.places),
+          types: {
+            warnings: body.types?.warnings !== false, watches: body.types?.watches !== false,
+            arrival: body.types?.arrival !== false, precip: body.types?.precip !== false,
+          },
+          quiet: { on: !!body.quiet?.on, start: String(body.quiet?.start || '22:00').slice(0, 5), end: String(body.quiet?.end || '07:00').slice(0, 5) },
+          tz: String(body.tz || 'UTC').slice(0, 64),
+          sent: old.sent || {},
+          wet: old.wet || {},
+          updated: Date.now(),
+        };
+        await env.SUBS.put(key, JSON.stringify(rec));
+        return json({ ok: true, places: rec.places.length }, 200, headers);
+      }
+      if (url.pathname === '/unsubscribe') {
+        await env.SUBS.delete(key);
+        return json({ ok: true }, 200, headers);
+      }
+      if (url.pathname === '/test') {
+        const rec = await env.SUBS.get(key, 'json');
+        if (!rec) return json({ error: 'not subscribed' }, 404, headers);
+        const status = await sendPush(rec.subscription, { title: 'EET test', body: `Push is working. Watching ${rec.places.length} place(s).`, tag: 'test' }, await getVapid(env), SUBJECT, { urgency: 'normal' });
+        return json({ ok: status < 300, status }, 200, headers);
+      }
+      return json({ error: 'not found' }, 404, headers);
+    } catch (e) {
+      return json({ error: e.message }, 500, headers);
+    }
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(runChecks(env, event.scheduledTime || Date.now()));
+  },
+};

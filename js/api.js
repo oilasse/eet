@@ -5,7 +5,7 @@
 //   mesonet.agron.iastate.edu  Iowa Environmental Mesonet: SPC outlook fallback, radar tiles
 //   geocoding-api.open-meteo.com  place and ZIP search
 
-import { sleep } from './util.js?v=202612140331';
+import { sleep } from './util.js?v=202612141213';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -83,6 +83,14 @@ export async function getObservation(stations) {
   }
   if (fallback) return fallback;
   throw new Error('No station reporting');
+}
+
+// Observations from one station over the past 24 hours, oldest first.
+export async function getObsHistory(stationId) {
+  const start = new Date(Date.now() - 25 * 3600e3).toISOString().replace(/\.\d+Z$/, 'Z');
+  const j = await getJSON(`${NWS}/stations/${stationId}/observations?start=${encodeURIComponent(start)}&limit=200`);
+  return (j.features || []).map(f => f.properties).filter(p => p.timestamp)
+    .sort((a, b) => new Date(a.timestamp) - new Date(b.timestamp));
 }
 
 export async function getForecast(url) {

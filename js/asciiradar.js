@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612140331';
+import { seg } from './text.js?v=202612141213';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -48,6 +48,12 @@ function intensity(r, g, b) {
   return k;
 }
 
+// true-color buckets, following the usual reflectivity scale
+export const COLOR_LEGEND = [['rc0', 'light'], ['rc1', ''], ['rc2', ''], ['rc3', 'heavy'], ['rc4', ''], ['rc5', ''], ['rc6', 'intense']];
+function colorFor(k) {
+  return k < 0.18 ? 'rc0' : k < 0.31 ? 'rc1' : k < 0.45 ? 'rc2' : k < 0.56 ? 'rc3' : k < 0.69 ? 'rc4' : k < 0.85 ? 'rc5' : 'rc6';
+}
+
 function levelFor(k) {
   return k < 0.3 ? 0 : k < 0.5 ? 1 : k < 0.85 ? 2 : 3;
 }
@@ -75,6 +81,8 @@ export class AsciiRadar {
     this.loc = null;
     this.notify = 0;
     this.nowcast = null;      // set by main
+    this.color = false;       // true: solid colored blocks instead of characters
+    this.places = [];         // [{label, name, X, Y}]
     this.leads = [];          // nowcast lead times in minutes, set by main
     this.loadBoundaries();
   }
@@ -137,6 +145,11 @@ export class AsciiRadar {
       this.tiles.clear();
       this.changed();
     }
+  }
+
+  setPlaces(list) {
+    this.places = list.map(p => { const [X, Y] = merc(p.lat, p.lon); return { ...p, X, Y }; });
+    this.changed();
   }
 
   setWarnings(alerts) {
@@ -305,7 +318,9 @@ export class AsciiRadar {
             if (v > k) k = v;
           }
         }
-        if (k > 0) {
+        if (k > 0 && this.color) {
+          cl[r][c] = colorFor(k);
+        } else if (k > 0) {
           const lv = levelFor(k);
           if (lv === 0 && (r + c) % 2) continue; // light rain on alternate cells only
           ch[r][c] = LEVELS[lv][0];
@@ -331,7 +346,7 @@ export class AsciiRadar {
         const a = ln.a;
         for (let i = 0; i + 3 < a.length; i += 2) {
           this.raster((a[i] - x0) / cw, (a[i + 1] - y0) / chh, (a[i + 2] - x0) / cw, (a[i + 3] - y0) / chh, w, h, (r, c, sc) => {
-            if (ch[r][c] === ' ') { ch[r][c] = sc; cl[r][c] = cls; }
+            if (ch[r][c] === ' ' && !cl[r][c]) { ch[r][c] = sc; cl[r][c] = cls; }
           });
         }
       }
@@ -348,6 +363,17 @@ export class AsciiRadar {
           cl[r][c] = ring.tor ? 'inv' : 'invd';
         });
       }
+    }
+
+    // saved places: inverse label with the name beside it where the cells are clear
+    for (const p of this.places) {
+      const c = Math.floor((p.X - x0) / cw), r = Math.floor((p.Y - y0) / chh);
+      if (r < 0 || r >= h || c < 0 || c >= w) continue;
+      ch[r][c] = p.label; cl[r][c] = 'inv';
+      const name = p.name.split(',')[0].slice(0, 12);
+      let clear = c + 1 + name.length < w;
+      for (let i = 0; clear && i <= name.length; i++) if (ch[r][c + 1 + i] !== ' ' || cl[r][c + 1 + i]) clear = false;
+      if (clear) for (let i = 0; i < name.length; i++) { ch[r][c + 2 + i] = name[i]; cl[r][c + 2 + i] = 'mid'; }
     }
 
     // location

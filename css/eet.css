@@ -75,6 +75,17 @@ body.crt #screen { text-shadow: var(--glow); }
 #rules .rb { border-width: 1px; }
 body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
 
+/* true-color radar blocks (standard reflectivity scale) */
+.rc0 { background: #2e8fd6; }
+.rc1 { background: #22c22e; }
+.rc2 { background: #138a17; }
+.rc3 { background: #f2e21b; }
+.rc4 { background: #f2961b; }
+.rc5 { background: #e01e1e; }
+.rc6 { background: #d61ad6; }
+.eet-place { white-space: nowrap; color: var(--fg); font-size: 12px; line-height: 18px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.eet-place b { background: var(--fg); color: var(--bg-ink); padding: 0 4px; text-shadow: none; }
+
 /* clock mode at night: dark amber, effects turned down */
 body.clock.night {
   --fg: #7a5214; --fg-hi: #946318; --fg-mid: #5e3f10; --fg-dim: #4a320c; --line: #3e2a0a;

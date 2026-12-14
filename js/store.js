@@ -24,6 +24,10 @@ export const settings = Object.assign(
   { units: 'us', crt: true, sound: true, radarTint: 'amber', spcOverlay: true },
   load('settings', {})
 );
+settings.push = Object.assign(
+  { on: false, types: { warnings: true, watches: true, arrival: true, precip: true }, places: {}, quiet: { on: false, start: '22:00', end: '07:00' } },
+  settings.push || {}
+);
 
 export function saveSettings() {
   save('settings', settings);
