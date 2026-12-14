@@ -39,6 +39,7 @@ body {
   position: fixed; inset: 0;
   padding: max(6px, env(safe-area-inset-top)) max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(6px, env(safe-area-inset-left));
 }
+html, body { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 #area { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; }
 #stage { position: relative; }
 

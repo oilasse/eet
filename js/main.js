@@ -1,19 +1,19 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141410';
-import { load, save, settings, saveSettings } from './store.js?v=202612141410';
-import * as api from './api.js?v=202612141410';
-import * as P from './panels.js?v=202612141410';
-import * as audio from './audio.js?v=202612141410';
-import { pressureNum, fmtTempC } from './units.js?v=202612141410';
-import { Grid, Screen } from './grid.js?v=202612141410';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141410';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141410';
-import { stormText, ltgText } from './panels.js?v=202612141410';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141410';
-import * as std from './radar.js?v=202612141410';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141410';
-import { shutter } from './shutter.js?v=202612141410';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141410';
-import * as push from './push.js?v=202612141410';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141419';
+import { load, save, settings, saveSettings } from './store.js?v=202612141419';
+import * as api from './api.js?v=202612141419';
+import * as P from './panels.js?v=202612141419';
+import * as audio from './audio.js?v=202612141419';
+import { pressureNum, fmtTempC } from './units.js?v=202612141419';
+import { Grid, Screen } from './grid.js?v=202612141419';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141419';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141419';
+import { stormText, ltgText } from './panels.js?v=202612141419';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141419';
+import * as std from './radar.js?v=202612141419';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141419';
+import { shutter } from './shutter.js?v=202612141419';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141419';
+import * as push from './push.js?v=202612141419';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -512,11 +512,11 @@ function drawClock(G) {
   document.body.classList.toggle('night', night);
   const cp = clockParts();
   const time = `${cp.h}:${cp.m}`;
-  // pick the largest block scale that fits, leaving room for the info lines
+  const m = Number(cp.m);
+  // conditions panel lines
   const info = [];
-  info.push([seg(dateLine(), 'mid')]);
   const p = state.obs?.p;
-  if (p) info.push([seg(`${fmtTempC(p.temperature)} ${ascii(p.textDescription || '')}`.trim(), '')]);
+  if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
   const nh = nextHoursLine();
   if (nh) info.push([seg(nh, 'mid')]);
   const ol = outlookText(state.outlook);
@@ -524,52 +524,56 @@ function drawClock(G) {
   const st = stormText(state.storm);
   if (st && state.storm && !state.storm.none && !state.storm.blocked) info.push([seg(st, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
-  const infoLines = width => info.flatMap(ln => wrap(ln.map(x => x.t).join(''), width, ln[0].c));
   const tick_ = tickerText();
+
+  // two boxed panels: time on top, conditions below. Burn-in drift moves them a cell or two.
+  const dx = cols > 50 ? (m % 3) - 1 : 0, dy = (Math.floor(m / 3) % 3) - 1;
+  const bw = Math.min(cols - 4, 76);
+  const inner = bw - 4;
+  const wrapped = [[seg(dateLine().toUpperCase(), 'mid')], ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), inner, ln[0].c))];
+  const bottom = tick_ ? 3 : 1;                         // rows kept for the ticker
   const side = Math.max(cp.s.length + 1, cp.ampm.length) + 2;
   let scale = 1;
-  for (const s of [3, 2]) {
-    const w = bigText(time)[0].length * s + side;
-    if (w <= cols - 4 && 5 * s + infoLines(cols - 4).length + 4 + (tick_ ? 3 : 0) <= rows) { scale = s; break; }
+  for (const sc of [3, 2]) {
+    const w = bigText(time)[0].length * sc + side;
+    if (w <= inner && (5 * sc + 2) + 1 + (wrapped.length + 2) + bottom + 2 <= rows) { scale = sc; break; }
   }
   const big = bigTextScaled(time, scale);
-  const bw = big[0].length + side;
-  const wrapped = infoLines(cols - 4);
-  const blockH = big.length + 2 + wrapped.length;
-  // burn-in drift: move a few cells each minute
-  const m = Number(cp.m);
-  const dx = (m % 5) - 2, dy = (Math.floor(m / 5) % 3) - 1;
-  const top = Math.max(1, Math.floor((rows - (tick_ ? 3 : 0) - blockH) / 2) + dy);
+  const tH = big.length + 2, iH = wrapped.length + 2;
+  const stackH = tH + 1 + iH;
+  const free = rows - bottom - 2 - stackH;              // spare rows above the ticker
+  // keep the panels in the upper part when there's room for the shutter below; otherwise center
+  const shutterN = (() => { const n = Math.min(15, free - 3); return n >= 11 ? (n % 2 ? n : n - 1) : 0; })();
+  const top = Math.max(1, (shutterN ? Math.min(2, Math.floor(free / 4)) : Math.floor(free / 2) + 1) + dy);
   const left = Math.max(1, Math.floor((cols - bw) / 2) + dx);
-  big.forEach((row, i) => G.put(top + i, left, row, 'hi'));
-  G.put(top, left + big[0].length + 2, `:${cp.s}`, 'mid');
-  G.put(top + big.length - 1, left + big[0].length + 2, cp.ampm, 'mid');
-  wrapped.forEach((ln, i) => {
-    const w = len(ln);
-    G.line(top + big.length + 2 + i, Math.max(2, Math.floor((cols - w) / 2) + dx), ln, w);
-  });
-  // idle mark: a faint shutter in the free space below the info lines, one notch per minute
-  {
-    const below = top + blockH + 1;
-    const limit = rows - (tick_ ? 5 : 3);
-    const free = limit - below;
-    const n = Math.min(15, free % 2 ? free : free - 1);
-    if (n >= 11 && n * 2 + 1 <= cols - 4) {
-      const art = shutter(n, m * 10, '%');
-      const c0 = Math.max(1, Math.floor((cols - art[0].length) / 2) + dx);
-      const r0 = below + Math.floor((free - n) / 2);
-      art.forEach((row, i) => {
-        for (const mt of row.matchAll(/%+/g)) G.put(r0 + i, c0 + mt.index, mt[0], 'dim');
-      });
-    }
+  // time panel
+  G.box(top, left, tH, bw);
+  const tw = big[0].length + side;
+  const tl = left + Math.floor((bw - tw) / 2);
+  big.forEach((row, i) => G.put(top + 1 + i, tl, row, 'hi'));
+  G.put(top + 1, tl + big[0].length + 2, `:${cp.s}`, 'mid');
+  G.put(top + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
+  // conditions panel
+  const iTop = top + tH + 1;
+  G.box(iTop, left, iH, bw);
+  wrapped.forEach((ln, i) => G.line(iTop + 1 + i, left + 2, ln, inner));
+  // idle mark: a faint shutter below the panels, one notch per minute
+  if (shutterN && shutterN * 2 + 1 <= cols - 4) {
+    const art = shutter(shutterN, m * 10, '%');
+    const space = rows - bottom - 1 - (iTop + iH);
+    const r0 = iTop + iH + Math.floor((space - shutterN) / 2);
+    const c0 = Math.max(1, Math.floor((cols - art[0].length) / 2) + dx);
+    art.forEach((row, i) => {
+      for (const mt of row.matchAll(/%+/g)) G.put(r0 + i, c0 + mt.index, mt[0], 'dim');
+    });
   }
   // brief ticker along the bottom; slower at night
   if (tick_) {
-    const tw = cols - 4;
+    const tw2 = cols - 4;
     const text = `${tick_}     ***     `;
     const step = night ? 600 : 220;
     const off = Math.floor(Date.now() / step) % text.length;
-    const shown = (text + text).slice(off, off + tw).padEnd(tw);
+    const shown = (text + text).slice(off, off + tw2).padEnd(tw2);
     G.put(rows - 2, 2, shown, night ? 'mid' : '');
   }
   if (Date.now() < exitUntil) {
@@ -1434,6 +1438,12 @@ document.addEventListener('keydown', e => {
   if (e.target === cmdEl) return;
   if (e.key.length === 1) cmdEl.focus();
 });
+
+// no page zoom: Safari ignores user-scalable=no, so block its pinch here (double-tap zoom is
+// off through touch-action: manipulation in the CSS).
+// The radar's own pinch handling and the standard map are unaffected.
+for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.scale !== undefined && e.scale !== 1) e.preventDefault(); }, { passive: false });
 
 const unlock = () => audio.unlock();
 document.addEventListener('pointerdown', unlock);
