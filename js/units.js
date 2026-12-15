@@ -1,7 +1,7 @@
 // Unit handling. NWS observations arrive as {value, unitCode} objects in SI-ish units;
 // forecast periods arrive in Fahrenheit with wind speeds as strings like "5 to 10 mph".
 
-import { settings } from './store.js?v=202612150024';
+import { settings } from './store.js?v=202612150043';
 
 const metric = () => settings.units === 'metric';
 

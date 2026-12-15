@@ -26,7 +26,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Discussion:** your local office's Area Forecast Discussion, with section jumps
 - **SPC:** Day 1–3 categorical outlook at your point, plus Day 1 tornado, wind and hail probabilities
 - **Loc:** device location or city/ZIP search, plus saved favorites
-- **Clock:** a bedside clock: the time and a conditions panel (temperature, next 6 hours, nearby rain, strong cells, lightning), a sky window (sun or moon on its real arc and phase, stars, clouds by observed cover drifting with the wind, rain, snow, fog, lightning flashes when it's near), a mini radar looping around home (a turning shutter when there's no rain nearby), a log of real data updates, and a ticker with the morning brief until noon and the rest of today and tonight after. Landscape puts the sky and radar in a right-hand column. Dims and slows at night, keeps the screen awake and drifts against burn-in.
+- **Clock:** a bedside clock: the time and a conditions panel (temperature, next 6 hours, nearby rain, strong cells, lightning), a sky window (sun or moon on its real arc and phase, stars, clouds by observed cover drifting with the wind, rain, snow, fog, lightning flashes when it's near), a mini radar looping around home (a turning shutter when there's no rain nearby), a log of real data updates, and a ticker with the morning brief until noon and the rest of today and tonight after. Landscape puts the sky and radar in a right-hand column. Dims and slows at night, keeps the screen awake and drifts against burn-in. Optional night ambience (`AMBIENT ON`, volume in SYS): rain, wind that follows the real speed and gusts, thunder for lightning within 30 miles (delayed about 5 seconds per mile), and crickets on calm, clear, warm nights at the rate the temperature implies, all synthesized live between sunset and sunrise.
 - **Home and favorites:** set a home (`SET HOME`); EET opens there, the clock uses it, and push always covers it. Rename places with `FAV NAME <n> <name>`. Home (`H`) and favorites (`1`-`9`) are marked on both radar modes.
 - **Station history:** the past 24 hours from your station at the top of METEO: temperature and dew point, pressure, wind and gusts, hourly rain, and a summary.
 - **True-color radar:** `[ COLOR ]` on the radar switches both modes to the standard reflectivity colors; ASCII mode draws solid colored blocks.
@@ -65,6 +65,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `SITE KGRK` / `SITE AUTO` | Radar site for N0B and N0S |
 | `RADAR 2024-05-06 9:00 PM` / `RADAR LIVE` | Replay archived radar / back to live |
 | `SAT VIS` / `IR` / `WV` / `OFF` | Satellite underlay |
+| `AMBIENT ON` / `OFF` / `VOL 1-5` | Clock night ambience |
 | `PUSH SERVER <url>` | Push server address |
 | `HELP` | Command list |
 

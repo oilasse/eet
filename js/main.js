@@ -1,22 +1,23 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150024';
-import { load, save, settings, saveSettings } from './store.js?v=202612150024';
-import * as api from './api.js?v=202612150024';
-import * as P from './panels.js?v=202612150024';
-import * as audio from './audio.js?v=202612150024';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150024';
-import { Grid, Screen } from './grid.js?v=202612150024';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150024';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150024';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150024';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150024';
-import * as rsrc from './radarsrc.js?v=202612150024';
-import * as std from './radar.js?v=202612150024';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150024';
-import { parseCells, track } from './cells.js?v=202612150024';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150024';
-import { shutter } from './shutter.js?v=202612150024';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150024';
-import * as push from './push.js?v=202612150024';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150043';
+import { load, save, settings, saveSettings } from './store.js?v=202612150043';
+import * as api from './api.js?v=202612150043';
+import * as P from './panels.js?v=202612150043';
+import * as audio from './audio.js?v=202612150043';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150043';
+import { Grid, Screen } from './grid.js?v=202612150043';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150043';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150043';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150043';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150043';
+import * as rsrc from './radarsrc.js?v=202612150043';
+import * as std from './radar.js?v=202612150043';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150043';
+import { parseCells, track } from './cells.js?v=202612150043';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150043';
+import * as ambient from './ambient.js?v=202612150043';
+import { shutter } from './shutter.js?v=202612150043';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150043';
+import * as push from './push.js?v=202612150043';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -836,9 +837,38 @@ function drawClock(G) {
   }
   if (Date.now() < exitUntil) {
     const label = '[ EXIT CLOCK ]';
-    G.put(rows - (tick_ ? 4 : 2), Math.floor((cols - label.length) / 2), label, 'inv', 'clockexit');
+    const snd = `[ SOUND ${settings.ambient.on ? 'ON' : 'OFF'} ]`;
+    const r = rows - (tick_ ? 4 : 2);
+    const c = Math.floor((cols - label.length - snd.length - 2) / 2);
+    G.put(r, c, label, 'inv', 'clockexit');
+    G.put(r, c + label.length + 2, snd, settings.ambient.on ? 'inv' : 'hi', 'amb');
   }
 }
+
+// Night ambience: runs in clock mode between sunset and sunrise when turned on.
+function ambientCond() {
+  const p = state.obs?.p;
+  const sky = skyFromObs(p);
+  const kmh = v => (v == null ? 0 : v / 1.609);
+  const windMph = kmh(p?.windSpeed?.value), gustMph = kmh(p?.windGust?.value) || windMph;
+  const tempF = p?.temperature?.value != null ? p.temperature.value * 9 / 5 + 32 : 60;
+  const wetObs = sky.wx === 'rain' || sky.wx === 'storm';
+  return {
+    rain: wetObs ? (sky.heavy ? 1 : 0.5) : 0,
+    windMph, gustMph, tempF,
+    snow: sky.wx === 'snow',
+    crickets: !sky.wx && sky.cover <= 2 && windMph < 8 && tempF >= 55,
+    ltg: state.ltg?.nearest ? { nearest: Math.max(0.5, state.ltg.nearest.mi), count: state.ltg.count30 || 1 } : null,
+  };
+}
+function ambientTick() {
+  const want = clockOn && settings.ambient.on && isNight();
+  if (want) {
+    ambient.update(ambientCond());
+    if (!ambient.isRunning()) ambient.start(audio.context(), settings.ambient.vol);
+  } else if (ambient.isRunning()) ambient.stop(clockOn ? 20 : 2);
+}
+setInterval(ambientTick, 2000);
 
 // Morning brief line before noon, afternoon line after (local time at the location).
 function tickerText() {
@@ -936,6 +966,7 @@ function act(a) {
   const arg = rest.join(':');
   if (kind === 'tab') return arg === 'clock' ? setClock(true) : show(arg);
   if (kind === 'clockexit') return setClock(false);
+  if (kind === 'amb') { exitUntil = Date.now() + 5000; return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`); }
   if (kind === 'cell') {
     state.cellSel = state.cellSel === arg ? null : arg;
     applyCells();
@@ -1726,6 +1757,21 @@ function exec(raw) {
     saveSettings();
     if (rsrc.src.product === 'MOSAIC') { log(`Radar site ${A === 'AUTO' ? 'auto' : `K${rsrc.src.site}`}; pick N0B or N0S to use it.`); return; }
     return setProduct(rsrc.src.product);
+  }
+  if (C === 'AMBIENT') {
+    const a = settings.ambient;
+    const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
+    if (A === 'ON' || A === 'OFF') a.on = A === 'ON';
+    else if (m) a.vol = +m[1];
+    else if (A === '+' || A === '-') a.vol = Math.max(1, Math.min(5, a.vol + (A === '+' ? 1 : -1)));
+    else if (!A) a.on = !a.on;
+    else return log('Usage: AMBIENT ON|OFF, AMBIENT VOL 1-5');
+    saveSettings();
+    audio.unlock();
+    ambient.setVolume(a.vol);
+    log(`Night ambience ${a.on ? `on, volume ${a.vol}${clockOn ? (isNight() ? '' : ' (starts at sunset)') : ' (plays in clock mode at night)'}` : 'off'}`);
+    ambientTick();
+    return invalidate();
   }
   if (C === 'SAT') {
     const v = { OFF: 'off', VIS: 'vis', VISIBLE: 'vis', IR: 'ir', INFRARED: 'ir', WV: 'wv', VAPOR: 'wv' }[A];
