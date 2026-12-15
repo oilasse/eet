@@ -1,22 +1,22 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150015';
-import { load, save, settings, saveSettings } from './store.js?v=202612150015';
-import * as api from './api.js?v=202612150015';
-import * as P from './panels.js?v=202612150015';
-import * as audio from './audio.js?v=202612150015';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150015';
-import { Grid, Screen } from './grid.js?v=202612150015';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150015';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150015';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150015';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150015';
-import * as rsrc from './radarsrc.js?v=202612150015';
-import * as std from './radar.js?v=202612150015';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150015';
-import { parseCells, track } from './cells.js?v=202612150015';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150015';
-import { shutter } from './shutter.js?v=202612150015';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150015';
-import * as push from './push.js?v=202612150015';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150018';
+import { load, save, settings, saveSettings } from './store.js?v=202612150018';
+import * as api from './api.js?v=202612150018';
+import * as P from './panels.js?v=202612150018';
+import * as audio from './audio.js?v=202612150018';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150018';
+import { Grid, Screen } from './grid.js?v=202612150018';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150018';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150018';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150018';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150018';
+import * as rsrc from './radarsrc.js?v=202612150018';
+import * as std from './radar.js?v=202612150018';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150018';
+import { parseCells, track } from './cells.js?v=202612150018';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150018';
+import { shutter } from './shutter.js?v=202612150018';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150018';
+import * as push from './push.js?v=202612150018';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -783,22 +783,25 @@ function drawClock(G) {
   };
 
   if (wide) {
-    // landscape: time + conditions + log on the left, sky + radar on the right
-    const L = Math.max(34, Math.floor((cols - 5) * (cols > 110 ? 0.5 : 0.46)));
+    // landscape: the time centered across the top, conditions + log left, sky + radar right
+    const tw = Math.min(cols - 4, Math.max(40, Math.floor(cols * 0.6)));
+    const big = timeBox(tw, Math.max(7, Math.floor(usable * 0.4)));
+    const top = 1 + dy;
+    drawTime(top, Math.max(1, Math.floor((cols - tw) / 2) + dx), tw, big);
+    const r1 = top + big.length + 2;
+    const L = Math.max(34, Math.floor((cols - 5) * 0.46));
     const R = cols - L - 5;
     const lc = 2 + dx, rc = lc + L + 1;
-    let r = 1 + dy;
-    const big = timeBox(L, Math.floor(usable * 0.45));
-    r += drawTime(r, lc, L, big);
     const cl = condLines(L);
-    const logN = Math.max(0, Math.min(6, usable - r - cl.length - 2));
-    r += drawCond(r, lc, L, cl, usable - r - Math.min(logN, 2) + 1);
+    let r = r1;
+    r += drawCond(r, lc, L, cl, usable - r + 1);
     const logRows = usable - r + 1;
     if (logRows > 0) drawLog(r, lc + 1, L - 2, logRows);
-    const skyH = Math.max(6, Math.min(12, Math.floor((usable - dy) * 0.42)));
-    drawSky(1 + dy, rc, R, skyH);
-    const radH = usable - dy - skyH;
-    if (radH >= 5) drawRadarBox(1 + dy + skyH, rc, R, radH);
+    const below = usable - r1 + 1;
+    const skyH = Math.max(5, Math.min(10, Math.floor(below * 0.42)));
+    drawSky(r1, rc, R, skyH);
+    const radH = below - skyH;
+    if (radH >= 5) drawRadarBox(r1 + skyH, rc, R, radH);
   } else {
     // portrait: stacked; lowest priority dropped first (log, radar, sky)
     const bw = Math.min(cols - 4, 76);

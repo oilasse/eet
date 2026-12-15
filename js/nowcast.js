@@ -3,7 +3,7 @@
 // field (backward trajectories). It moves existing echoes only; it cannot predict storms
 // forming, growing or decaying.
 
-import { merc, OFFSETS } from './asciiradar.js?v=202612150015';
+import { merc, OFFSETS } from './asciiradar.js?v=202612150018';
 
 const Z = 7;                      // tile zoom used for motion (about 1 km per pixel)
 const S = 256 * (1 << Z);         // world size in pixels at that zoom
