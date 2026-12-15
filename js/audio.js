@@ -1,7 +1,7 @@
 // All sounds are synthesized with Web Audio; the repo ships no audio files.
 // Browsers (iOS in particular) keep audio locked until the first tap or key press.
 
-import { settings } from './store.js?v=202612150056';
+import { settings } from './store.js?v=202612150104';
 
 let ctx = null;
 let master = null;
@@ -15,7 +15,8 @@ export function unlock() {
       master.connect(ctx.destination);
     } catch { return; }
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  // 'interrupted' is Safari's state after an app switch or a call
+  if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
 }
 
 // the shared context, created on first use (needs a prior tap on iOS to actually run)

@@ -13,6 +13,7 @@ let timers = [];
 let cond = null;
 let running = false;
 let mode = 'outside';
+let mix = false;
 
 function noiseBuffer(seconds, color) {
   const n = Math.floor(ctx.sampleRate * seconds);
@@ -334,7 +335,7 @@ export function start(audioCtx, volume) {
   if (running) return setVolume(volume);
   ctx = audioCtx;
   if (!ctx) return;
-  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch { /* iOS 17+ only */ }
+  sessionType();
   if (!nodes) build();
   applyMode(0);
   running = true;
@@ -354,6 +355,21 @@ export function stop(fadeSec = 4) {
   timers = [];
   out.gain.setTargetAtTime(0, ctx.currentTime, fadeSec / 3);
 }
+
+// 'playback' plays with the silent switch on but stops other audio; 'ambient' mixes with
+// other audio (YouTube, music) but the silent switch mutes it. iOS 17+ only.
+function sessionType() {
+  try { if (navigator.audioSession) navigator.audioSession.type = mix ? 'ambient' : 'playback'; } catch { /* unsupported */ }
+}
+export function setMix(m) {
+  m = !!m;
+  if (m === mix) return;
+  mix = m;
+  if (running) sessionType();
+}
+// true when the sound should be playing but iOS has it paused (after an app switch)
+export const stalled = () => running && ctx && ctx.state !== 'running';
+export function resume() { if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {}); }
 
 export function setMode(m) {
   m = m === 'inside' ? 'inside' : 'outside';

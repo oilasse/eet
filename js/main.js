@@ -1,23 +1,23 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150056';
-import { load, save, settings, saveSettings } from './store.js?v=202612150056';
-import * as api from './api.js?v=202612150056';
-import * as P from './panels.js?v=202612150056';
-import * as audio from './audio.js?v=202612150056';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150056';
-import { Grid, Screen } from './grid.js?v=202612150056';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150056';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150056';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150056';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150056';
-import * as rsrc from './radarsrc.js?v=202612150056';
-import * as std from './radar.js?v=202612150056';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150056';
-import { parseCells, track } from './cells.js?v=202612150056';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150056';
-import * as ambient from './ambient.js?v=202612150056';
-import { shutter } from './shutter.js?v=202612150056';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150056';
-import * as push from './push.js?v=202612150056';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150104';
+import { load, save, settings, saveSettings } from './store.js?v=202612150104';
+import * as api from './api.js?v=202612150104';
+import * as P from './panels.js?v=202612150104';
+import * as audio from './audio.js?v=202612150104';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150104';
+import { Grid, Screen } from './grid.js?v=202612150104';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150104';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150104';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150104';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150104';
+import * as rsrc from './radarsrc.js?v=202612150104';
+import * as std from './radar.js?v=202612150104';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150104';
+import { parseCells, track } from './cells.js?v=202612150104';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150104';
+import * as ambient from './ambient.js?v=202612150104';
+import { shutter } from './shutter.js?v=202612150104';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150104';
+import * as push from './push.js?v=202612150104';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -843,6 +843,9 @@ function drawClock(G) {
     const c = Math.floor((cols - label.length - snd.length - 2) / 2);
     G.put(r, c, label, 'inv', 'clockexit');
     G.put(r, c + label.length + 2, snd, settings.ambient.on ? 'inv' : 'hi', 'amb');
+  } else if (needTap()) {
+    const msg = 'TAP FOR SOUND';
+    G.put(rows - (tick_ ? 4 : 2), Math.floor((cols - msg.length) / 2), msg, 'dim');
   }
 }
 
@@ -867,9 +870,25 @@ function ambientTick() {
   if (want) {
     ambient.update(ambientCond());
     ambient.setMode(settings.ambient.mode);
+    ambient.setMix(settings.ambient.mix);
     if (!ambient.isRunning()) ambient.start(audio.context(), settings.ambient.vol);
+    else if (ambient.stalled() && !document.hidden) ambient.resume();
   } else if (ambient.isRunning()) ambient.stop(clockOn ? 20 : 2);
 }
+// coming back from another app: restart the sound right away; if iOS wants a tap first,
+// the clock shows TAP FOR SOUND and the next tap anywhere does it
+let backAt = 0;
+function ambientBack() {
+  if (document.hidden) return;
+  backAt = Date.now();
+  ambientTick();
+}
+document.addEventListener('visibilitychange', ambientBack);
+window.addEventListener('pageshow', ambientBack);
+window.addEventListener('focus', ambientBack);
+try { navigator.audioSession?.addEventListener('statechange', () => { if (navigator.audioSession.state !== 'interrupted') ambientBack(); }); } catch { /* unsupported */ }
+document.addEventListener('pointerdown', () => { if (ambient.stalled()) { audio.unlock(); ambient.resume(); } }, true);
+const needTap = () => clockOn && ambient.stalled() && !document.hidden && Date.now() - backAt > 1500;
 setInterval(ambientTick, 2000);
 
 // Morning brief line before noon, afternoon line after (local time at the location).
@@ -1765,14 +1784,15 @@ function exec(raw) {
     const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
     if (A === 'ON' || A === 'OFF') a.on = A === 'ON';
     else if (A === 'INSIDE' || A === 'OUTSIDE') { a.mode = A.toLowerCase(); ambient.setMode(a.mode); }
+    else if (/^MIX\s+(ON|OFF)$/.test(A)) { a.mix = A.endsWith('ON'); ambient.setMix(a.mix); }
     else if (m) a.vol = +m[1];
     else if (A === '+' || A === '-') a.vol = Math.max(1, Math.min(5, a.vol + (A === '+' ? 1 : -1)));
     else if (!A) a.on = !a.on;
-    else return log('Usage: AMBIENT ON|OFF, AMBIENT INSIDE|OUTSIDE, AMBIENT VOL 1-5');
+    else return log('Usage: AMBIENT ON|OFF, AMBIENT INSIDE|OUTSIDE, AMBIENT MIX ON|OFF, AMBIENT VOL 1-5');
     saveSettings();
     audio.unlock();
     ambient.setVolume(a.vol);
-    log(`Night ambience ${a.on ? `on, ${a.mode}, volume ${a.vol}${clockOn ? (isNight() ? '' : ' (starts at sunset)') : ' (plays in clock mode at night)'}` : 'off'}`);
+    log(`Night ambience ${a.on ? `on, ${a.mode}, ${a.mix ? 'mixing with other audio' : 'plays on silent'}, volume ${a.vol}${clockOn ? (isNight() ? '' : ' (starts at sunset)') : ' (plays in clock mode at night)'}` : 'off'}`);
     ambientTick();
     return invalidate();
   }
