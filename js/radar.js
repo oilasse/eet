@@ -3,9 +3,9 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612141419';
-import { esc, fmtTime } from './util.js?v=202612141419';
-import { getSPCPolygons } from './api.js?v=202612141419';
+import { settings } from './store.js?v=202612142006';
+import { esc, fmtTime } from './util.js?v=202612142006';
+import { getSPCPolygons } from './api.js?v=202612142006';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -138,6 +138,7 @@ export function initRadar(container) {
   map.setView([39, -97], 4);
   setPlaces(places);
   if (ltgData.length) setLightning(ltgData);
+  if (cellData.length) setCells(cellData, cellSel);
   map.attributionControl.addAttribution('Lightning: NOAA GOES GLM');
   loadBoundaries().catch(() => {});
   buildFrames();
@@ -184,6 +185,32 @@ export function setLightning(list) {
   if (!map) return;
   if (!ltgLayer) { ltgLayer = new (LtgCanvas())(); ltgLayer.addTo(map); }
   else ltgLayer._draw();
+}
+
+// storm cells: dashed 60-minute tracks with 15-minute ticks, tap a cell to select it
+let cellLayer = null;
+let cellData = [];
+let cellSel = null;
+let onCellPick = null;
+export function setCells(cells, sel, pick) {
+  cellData = cells || [];
+  cellSel = sel || null;
+  if (pick) onCellPick = pick;
+  if (!map) return;
+  if (!cellLayer) cellLayer = L.layerGroup().addTo(map);
+  cellLayer.clearLayers();
+  for (const c of cellData) {
+    const pts = c.track.map(k => k.pos);
+    const col = c.id === cellSel ? '#fff6d8' : c.big ? '#f2c14e' : '#d9a53a';
+    L.polyline(pts, { color: col, weight: c.id === cellSel ? 2.5 : 1.5, dashArray: '4 4', interactive: false }).addTo(cellLayer);
+    c.track.slice(1).forEach(k => {
+      L.circleMarker(k.pos, { radius: 2, color: col, weight: 1, fillOpacity: 1, interactive: false }).addTo(cellLayer);
+      L.marker(k.pos, { interactive: false, icon: L.divIcon({ className: 'eet-tick', html: String(k.t), iconSize: [18, 12], iconAnchor: [-3, 6] }) }).addTo(cellLayer);
+    });
+    const m = L.circleMarker([c.lat, c.lon], { radius: c.big ? 6 : 5, color: col, weight: 2, fillColor: c.big ? col : '#2a1906', fillOpacity: 0.9 });
+    m.on('click', () => onCellPick && onCellPick(c.id));
+    m.addTo(cellLayer);
+  }
 }
 
 let placeLayer = null;

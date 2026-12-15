@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612141419';
+import { sleep } from './util.js?v=202612142006';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -353,6 +353,16 @@ export async function getLightningAll(server) {
     out[i] = { lat: dv.getInt16(8 + i * 4, true) / 100, lon: dv.getInt16(10 + i * 4, true) / 100, age: dv.getUint8(8 + n * 4 + i) };
   }
   return { updated: dv.getUint32(4, true) * 1000, flashes: out };
+}
+
+// NEXRAD storm-cell tracking from IEM; through the push server if IEM can't be reached directly.
+export async function getCells(server) {
+  try {
+    return await getJSON('https://mesonet.agron.iastate.edu/geojson/nexrad_attr.geojson');
+  } catch (e) {
+    if (!server) throw e;
+    return getJSON(`${server}/cells`);
+  }
 }
 
 export async function getNational(server) {

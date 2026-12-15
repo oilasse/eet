@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612141419';
+import { seg } from './text.js?v=202612142006';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -149,6 +149,13 @@ export class AsciiRadar {
 
   setPlaces(list) {
     this.places = list.map(p => { const [X, Y] = merc(p.lat, p.lon); return { ...p, X, Y }; });
+    this.changed();
+  }
+
+  // strong storm cells with 60-minute tracks: [{id, lat, lon, track:[{t, pos:[lat,lon]}], big}]
+  setCells(cells, sel) {
+    this.cells = (cells || []).map(c => ({ ...c, XY: merc(c.lat, c.lon), T: c.track.map(k => ({ t: k.t, XY: merc(k.pos[0], k.pos[1]) })) }));
+    this.cellSel = sel || null;
     this.changed();
   }
 
@@ -382,6 +389,42 @@ export class AsciiRadar {
       }
     }
 
+    // storm tracks: ':' line with minute labels, the cell itself as 'O' (tap for details)
+    const ac = ch.map(row => row.map(() => ''));
+    if (this.cells && this.cells.length) {
+      const cellAt = (X, Y) => [Math.floor((Y - y0) / chh), Math.floor((X - x0) / cw)];
+      const free = (r, c) => r >= 0 && r < h && c >= 0 && c < w && ch[r][c] === ' ' && !cl[r][c];
+      for (const s of this.cells) {
+        const act = `cell:${s.id}`;
+        for (let k = 1; k < s.T.length; k++) {
+          const [r1, c1] = cellAt(...s.T[k - 1].XY), [r2, c2] = cellAt(...s.T[k].XY);
+          const n = Math.max(Math.abs(r2 - r1), Math.abs(c2 - c1), 1);
+          for (let i = 1; i <= n; i++) {
+            const r = Math.round(r1 + ((r2 - r1) * i) / n), c = Math.round(c1 + ((c2 - c1) * i) / n);
+            if (r >= 0 && r < h && c >= 0 && c < w && (free(r, c) || ch[r][c] === '.' || ch[r][c] === '-' || ch[r][c] === '|' || ch[r][c] === '/' || ch[r][c] === '\\')) {
+              ch[r][c] = ':'; cl[r][c] = s.id === this.cellSel ? 'hi' : 'mid'; ac[r][c] = act;
+            }
+          }
+          // minute label beside the tick
+          const lab = String(s.T[k].t);
+          for (const dc of [1, -lab.length]) {
+            if ([...lab].every((_, j) => free(r2, c2 + dc + j))) {
+              [...lab].forEach((d, j) => { ch[r2][c2 + dc + j] = d; cl[r2][c2 + dc + j] = 'dim'; ac[r2][c2 + dc + j] = act; });
+              break;
+            }
+          }
+        }
+        const [r, c] = cellAt(...s.XY);
+        if (r >= 0 && r < h && c >= 0 && c < w) {
+          ch[r][c] = 'O';
+          cl[r][c] = s.id === this.cellSel ? 'inv' : s.big ? 'inv' : 'hi';
+          ac[r][c] = act;
+          // a wider tap target around the cell
+          for (const [dr, dc] of [[0, -1], [0, 1]]) if (r + dr >= 0 && r + dr < h && c + dc >= 0 && c + dc < w && !ac[r + dr][c + dc]) ac[r + dr][c + dc] = act;
+        }
+      }
+    }
+
     // saved places: inverse label with the name beside it where the cells are clear
     for (const p of this.places) {
       const c = Math.floor((p.X - x0) / cw), r = Math.floor((p.Y - y0) / chh);
@@ -403,10 +446,10 @@ export class AsciiRadar {
       const out = [];
       let c = 0;
       while (c < w) {
-        const k = cl[r][c];
+        const k = cl[r][c], a = ac[r][c];
         let s = '';
-        while (c < w && cl[r][c] === k) s += row[c++];
-        out.push(seg(s, k));
+        while (c < w && cl[r][c] === k && ac[r][c] === a) s += row[c++];
+        out.push(seg(s, k, a));
       }
       return out;
     });

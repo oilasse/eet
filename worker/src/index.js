@@ -8,6 +8,7 @@
 //        POST /brief-test    send this device's morning brief now
 //        GET /lightning      nearest GOES lightning within 30 mi of ?lat=&lon=
 //        GET /lightning.bin  all flashes of the last 15 minutes (for the radar)
+//        GET /cells          NEXRAD storm-cell tracking, passed through from IEM
 // Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
 //        check 15-minute model precipitation for "rain/snow soon"; once a day at each
 //        subscription's chosen time, send the morning brief.
@@ -18,6 +19,7 @@
 import { generateVapid, sendPush } from './webpush.js';
 import { national, briefDue, briefPush } from './brief.js';
 export { Lightning } from './lightning.js';
+import { CELLS_URL, parseCells, nearPasses, passText } from '../../js/cells.js';
 
 const UA = 'EET push server (github.com/oilasse/eet)';
 const SUBJECT = 'https://github.com/oilasse/eet';
@@ -194,6 +196,12 @@ export async function runChecks(env, now = Date.now()) {
   const precip = new Map();
   if (doPrecip) await Promise.all(list.map(async p => { try { precip.set(pkey(p), await soonPrecip(p)); } catch { /* skip */ } }));
 
+  // strong cells headed for a place (every 4 minutes; the cell data updates about every 5)
+  let cells = null;
+  if (Math.floor(now / 60e3) % 4 < 2 && records.some(({ rec }) => rec.types?.cells)) {
+    try { cells = parseCells(await getCellsJSON(), now); } catch { /* try next time */ }
+  }
+
   // lightning near each place, at each subscription's alert distance
   const ltgPts = [];
   const ltgIdx = new Map();
@@ -258,6 +266,21 @@ export async function runChecks(env, now = Date.now()) {
           await send({ title: `${a.event} - ${place.name}`, body, tag: a.id.slice(-60), renotify: true, sticky: isWarn });
           rec.sent[id] = now; changed = true;
         }
+        if (cells && types.cells && !quiet) {
+          rec.cells = rec.cells || {};
+          for (const id of Object.keys(rec.cells)) if (now - rec.cells[id] > 90 * 60e3) { delete rec.cells[id]; changed = true; }
+          // a warning for this place already covers the storm
+          const warned = (alerts.get(k) || []).some(a => /Tornado Warning|Severe Thunderstorm Warning/.test(a.event || '') && a.messageType !== 'Cancel');
+          if (!warned) {
+            for (const { c, p } of nearPasses(cells, place.lat, place.lon, 5, 30)) {
+              const cid = `${k}|${c.id}`;
+              if (rec.cells[cid]) continue;
+              await send({ title: `Strong cell approaching - ${place.name}`, body: `${passText(c, p)}, moving ${compass(c.toward)} ${c.mph} mph`, tag: `cell-${c.id}`, renotify: true });
+              rec.cells[cid] = now; changed = true;
+              break;                                           // one cell per place per run
+            }
+          }
+        }
         if (ltg && types.lightning && !quiet) {
           const mi = LTG_MI.includes(rec.ltgMi) ? rec.ltgMi : 10;
           const n = ltg[ltgIdx.get(`${k}|${mi}`)];
@@ -305,6 +328,16 @@ function cleanPlaces(list) {
     .map(p => ({ name: String(p.name || 'Place').slice(0, 40), lat: +(+p.lat).toFixed(4), lon: +(+p.lon).toFixed(4) }));
 }
 
+let cellsMem = null;
+async function getCellsJSON() {
+  if (cellsMem && Date.now() - cellsMem.at < 60e3) return cellsMem.data;
+  const r = await fetch(CELLS_URL, { headers: { 'User-Agent': 'EET push server (github.com/oilasse/eet)' } });
+  if (!r.ok) throw new Error(`IEM ${r.status}`);
+  const data = await r.json();
+  cellsMem = { at: Date.now(), data };
+  return data;
+}
+
 function cleanBrief(b) {
   if (!b || typeof b !== 'object') return { on: false };
   const [p] = cleanPlaces(b.place ? [b.place] : []);
@@ -328,6 +361,9 @@ export default {
         const r = await ltgStub(env).fetch(target);
         return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': r.headers.get('Content-Type') || 'application/json', 'Cache-Control': 'public, max-age=30' } });
       }
+      if (url.pathname === '/cells' && req.method === 'GET') {
+        return json(await getCellsJSON(), 200, { ...headers, 'Cache-Control': 'public, max-age=60' });
+      }
       if (url.pathname === '/brief' && req.method === 'GET') {
         return json(await national(env), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
       }
@@ -347,9 +383,11 @@ export default {
             warnings: body.types?.warnings !== false, watches: body.types?.watches !== false,
             arrival: body.types?.arrival !== false, precip: body.types?.precip !== false,
             lightning: body.types?.lightning !== false,
+            cells: body.types?.cells !== false,
           },
           ltgMi: LTG_MI.includes(+body.ltgMi) ? +body.ltgMi : 10,
           ltg: old.ltg || {},
+          cells: old.cells || {},
           quiet: { on: !!body.quiet?.on, start: String(body.quiet?.start || '22:00').slice(0, 5), end: String(body.quiet?.end || '07:00').slice(0, 5) },
           tz: String(body.tz || 'UTC').slice(0, 64),
           brief: cleanBrief(body.brief),

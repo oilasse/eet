@@ -1,16 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612141419';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612141419';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612141419';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612141419';
-import { settings } from './store.js?v=202612141419';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612141419';
-import { outlookText } from './nowcast.js?v=202612141419';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612141419';
-import * as push from './push.js?v=202612141419';
-export { modelsPanel } from './models.js?v=202612141419';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612142006';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612142006';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612142006';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612142006';
+import { settings } from './store.js?v=202612142006';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612142006';
+import { outlookText } from './nowcast.js?v=202612142006';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612142006';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612142006';
+import * as push from './push.js?v=202612142006';
+export { modelsPanel } from './models.js?v=202612142006';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -58,6 +59,29 @@ export function stormText(st) {
   return t;
 }
 
+// ---------------------------------------------------------------- storm cells
+// Nearest strong cell passing within 5 mi in the next hour.
+export function cellLine(state) {
+  if (!state.cells || !state.loc) return null;
+  const n = nearPasses(state.cells, state.loc.lat, state.loc.lon)[0];
+  return n ? passText(n.c, n.p) : null;
+}
+
+export function cellDetail(c, state, w) {
+  const metric = settings.units === 'metric';
+  const spd = metric ? `${Math.round(c.kmh)} km/h` : `${c.mph} mph`;
+  const top = metric ? `${c.top.toFixed(1)} km` : `${Math.round(c.top * 3.28084)}k ft`;
+  const lines = [];
+  lines.push([seg(` Cell ${c.storm} (${c.radar}) `, 'inv'), seg(`  moving ${compass16(c.toward)} ${spd}`, 'hi'), seg('  '), btn('X', `cell:${c.id}`)]);
+  const hail = c.size > 0 ? `${c.size.toFixed(2)} in (${c.posh}% severe)` : `${c.poh}% chance (${c.posh}% severe)`;
+  lines.push(...wrap(`Hail ${hail}, rotation: ${c.tvs ? 'TVS' : c.meso ? 'meso' : 'none'}, top ${top}, VIL ${c.vil}, ${c.dbz} dBZ${c.warned ? ', WARNED' : ''}`, w, 'mid'));
+  if (state.loc) {
+    const p = passing(c, state.loc.lat, state.loc.lon, 15);
+    lines.push(...wrap(p ? `Passes ${p.side === 'over you' ? 'over you' : `${p.mi} mi ${p.side} of you`} ${p.min ? `in ~${p.min} min` : 'now'}` : 'Not headed for you (no pass within 15 mi in the next hour)', w, p && p.mi <= 5 ? 'hi' : 'dim'));
+  }
+  return lines;
+}
+
 // ---------------------------------------------------------------- lightning readout
 export function ltgText(l) {
   if (!l) return null;
@@ -89,6 +113,8 @@ export function now(state, w) {
   if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
   const ol = outlookText(state.outlook);
   if (ol) lines.push(...wrap(`${ol} (radar projection)`, w, /No rain/.test(ol) ? 'mid' : 'hi'));
+  const cl_ = cellLine(state);
+  if (cl_) lines.push(...wrap(cl_, w, 'inv'));
   const lt = ltgText(state.ltg);
   if (lt) lines.push(...wrap(lt, w, state.ltg.nearest ? (state.ltg.nearest.mi <= 10 ? 'inv' : 'hi') : 'mid'));
   lines.push(blank());
@@ -524,6 +550,25 @@ export function spc(state, w) {
   } else {
     lines.push(...wrap('Hazard probabilities unavailable from the fallback source.', w, 'dim'));
   }
+  // strongest cells nearby
+  lines.push(blank());
+  lines.push(L(seg('Strongest cells within 100 mi', 'mid')));
+  if (state.cells) {
+    const near = state.cells
+      .filter(c => c.strong)
+      .map(c => ({ c, d: passing(c, state.loc.lat, state.loc.lon, 1e4, 1e4) }))
+      .filter(x => x.d && x.d.distMi <= 100)
+      .sort((a, b) => threat(b.c) - threat(a.c))
+      .slice(0, 8);
+    if (!near.length) lines.push(...wrap('None right now.', w, 'dim'));
+    for (const { c, d } of near) {
+      const eta = passing(c, state.loc.lat, state.loc.lon, 5);
+      const etaTxt = eta ? `  ETA ~${eta.min} min (${eta.side === 'over you' ? 'over you' : `${eta.mi} mi ${eta.side}`})` : '';
+      const row = `${c.storm.padEnd(3)} ${Math.round(d.distMi)} mi ${compass16(d.bearing)}, moving ${compass16(c.toward)} ${c.mph} mph, ${hazardText(c)}${etaTxt}`;
+      lines.push(...wrap(row, w, c.tvs || c.meso || c.size >= 1 ? 'hi' : '').map((ln, i) => ln.map(x => ({ ...x, a: `cell:${c.id}` }))));
+    }
+    lines.push(...wrap('NEXRAD storm-cell tracking via Iowa Environmental Mesonet. Tap a cell to see it on the radar.', w, 'dim'));
+  } else lines.push(...pending(state, 'cells', 'Storm cells', w));
   lines.push(blank());
   lines.push(...wrap(`Storm Prediction Center outlooks via ${s.source}.`, w, 'dim'));
   lines.push(L(btn('SPC.NOAA.GOV', 'link:https://www.spc.noaa.gov/products/outlook/')));
@@ -801,7 +846,7 @@ export function sys(state, w) {
     lines.push(blank());
     const tt = (k, label) => btn(`${label} ${ps.types[k] !== false ? 'ON' : 'OFF'}`, `cmd:PUSH TYPE ${k} ${ps.types[k] !== false ? 'OFF' : 'ON'}`, ps.types[k] !== false);
     lines.push(...wrap('Alert types', w, 'dim'));
-    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON'), tt('lightning', 'LIGHTNING')], w));
+    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON'), tt('lightning', 'LIGHTNING'), tt('cells', 'STRONG CELLS')], w));
     lines.push(...flow([seg('Lightning within', 'dim'), ...[10, 20, 30].map(mi => btn(`${mi} MI`, `cmd:PUSH LIGHTNING ${mi}`, ps.ltgMi === mi))], w));
     lines.push(...wrap('Places', w, 'dim'));
     lines.push(...wrap(state.home ? `H  ${state.home.name} (always)` : `Current location (no home set): ${state.loc ? state.loc.name : 'none'}`, w));

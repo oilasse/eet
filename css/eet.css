@@ -87,6 +87,7 @@ body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
 .ltg { color: #fff6d8; font-weight: 700; text-shadow: 0 0 4px rgba(255, 240, 200, 0.8); }
 .ltg2 { color: var(--fg-hi); }
 .ltg3 { color: var(--fg-mid); }
+.eet-tick { color: #e6c464; font: 10px/12px 'EET Mono', monospace; text-shadow: 0 0 2px #000; }
 .eet-place { white-space: nowrap; color: var(--fg); font-size: 12px; line-height: 18px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .eet-place b { background: var(--fg); color: var(--bg-ink); padding: 0 4px; text-shadow: none; }
 

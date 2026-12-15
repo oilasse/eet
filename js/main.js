@@ -1,19 +1,20 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612141419';
-import { load, save, settings, saveSettings } from './store.js?v=202612141419';
-import * as api from './api.js?v=202612141419';
-import * as P from './panels.js?v=202612141419';
-import * as audio from './audio.js?v=202612141419';
-import { pressureNum, fmtTempC } from './units.js?v=202612141419';
-import { Grid, Screen } from './grid.js?v=202612141419';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612141419';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612141419';
-import { stormText, ltgText } from './panels.js?v=202612141419';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612141419';
-import * as std from './radar.js?v=202612141419';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612141419';
-import { shutter } from './shutter.js?v=202612141419';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612141419';
-import * as push from './push.js?v=202612141419';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612142006';
+import { load, save, settings, saveSettings } from './store.js?v=202612142006';
+import * as api from './api.js?v=202612142006';
+import * as P from './panels.js?v=202612142006';
+import * as audio from './audio.js?v=202612142006';
+import { pressureNum, fmtTempC } from './units.js?v=202612142006';
+import { Grid, Screen } from './grid.js?v=202612142006';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612142006';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612142006';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612142006';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612142006';
+import * as std from './radar.js?v=202612142006';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612142006';
+import { parseCells, track } from './cells.js?v=202612142006';
+import { shutter } from './shutter.js?v=202612142006';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612142006';
+import * as push from './push.js?v=202612142006';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -26,7 +27,7 @@ const state = {
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
   grid: null, storm: null, favAlerts: null, outlook: null,
   mcompare: null, mens: {}, msnd: {},
-  brief: null, hwo: null, national: null, ltg: null, ltgAll: null,
+  brief: null, hwo: null, national: null, ltg: null, ltgAll: null, cells: null, cellsRaw: null, cellSel: null,
   models: Object.assign({ view: 'compare', ens: 'gefs', snd: 'gfs' }, load('models', {}), { hourOff: 0 }),
   errors: {}, updated: {}, ok: {},
   panel: 'now',
@@ -47,7 +48,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -338,6 +339,7 @@ function drawRadar(G) {
       [seg('H', 'inv'), seg(' home', 'dim')],
       [seg('  ', 'inv'), seg(' warning', 'dim')],
       [seg('*', 'ltg'), seg(' lightning', 'dim')],
+      [seg('O', 'hi'), seg(':', 'mid'), seg(' cell track 60 min', 'dim')],
     ]
     : ascii_
     ? [
@@ -345,8 +347,9 @@ function drawRadar(G) {
       [seg('X', 'inv'), seg(' you', 'dim')],
       [seg('  ', 'inv'), seg(' warning', 'dim')],
       [seg('*', 'ltg'), seg(' lightning', 'dim')],
+      [seg('O', 'hi'), seg(':', 'mid'), seg(' cell track 60 min', 'dim')],
     ]
-    : [[seg('Standard map. Drag and pinch inside the map.', 'dim')], [seg('*', 'ltg'), seg(' lightning, last 15 min', 'dim')]];
+    : [[seg('Standard map. Drag and pinch inside the map.', 'dim')], [seg('*', 'ltg'), seg(' lightning, last 15 min', 'dim'), seg('   o-- cell track, tap a cell', 'dim')]];
   const legendLines = [];
   let cur = [], cl = 0;
   for (const it of legendItems) {
@@ -356,7 +359,9 @@ function drawRadar(G) {
     cur.push(...it); cl += l;
   }
   if (cur.length) legendLines.push(cur);
-  const mh = b.h - 1 - legendLines.length - ctl.length;
+  const selCell = state.cellSel && state.cells?.find(c => c.id === state.cellSel);
+  const detail = selCell ? cellDetail(selCell, state, w) : [];
+  const mh = b.h - 1 - legendLines.length - ctl.length - detail.length;
   const r0 = b.r0 + 1;
   mapRegion = { r0, c0: b.c0, h: mh, w };
   if (!state.loc) {
@@ -364,7 +369,7 @@ function drawRadar(G) {
     wrap('Set a location first.', w, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0, ln, w));
   } else if (ascii_) {
     mapEl.hidden = true;
-    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}|${radar.color}`;
+    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}|${radar.color}|${state.cellSel}`;
     if (radarCache.key !== key) radarCache = { key, res: radar.render(w, mh) };
     const res = radarCache.res;
     res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
@@ -391,8 +396,9 @@ function drawRadar(G) {
       std.setWarnings([...(state.areaAlerts || []), ...(state.alerts || [])]);
     }
   }
-  legendLines.forEach((ln, i) => G.line(r0 + mh + i, b.c0, ln, w));
-  ctl.forEach((ln, i) => G.line(r0 + mh + legendLines.length + i, b.c0, ln, w));
+  detail.forEach((ln, i) => G.line(r0 + mh + i, b.c0, ln, w));
+  legendLines.forEach((ln, i) => G.line(r0 + mh + detail.length + i, b.c0, ln, w));
+  ctl.forEach((ln, i) => G.line(r0 + mh + detail.length + legendLines.length + i, b.c0, ln, w));
 }
 
 function drawPrompt(G) {
@@ -523,6 +529,8 @@ function drawClock(G) {
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
   if (st && state.storm && !state.storm.none && !state.storm.blocked) info.push([seg(st, 'hi')]);
+  const cline = cellLine(state);
+  if (cline) info.push([seg(cline, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
   const tick_ = tickerText();
 
@@ -644,12 +652,29 @@ function scrollBy(n) {
   draw();
 }
 
+// Strong cells with tracks to both radars; re-run when warnings change so warned cells count.
+function applyCells() {
+  if (!state.cellsRaw) return;
+  state.cells = parseCells(state.cellsRaw, Date.now(), allAlerts());
+  const shown = state.cells.filter(c => c.strong).map(c => ({ ...c, track: track(c), big: c.tvs || c.meso || c.size >= 1 }));
+  if (state.cellSel && !shown.some(c => c.id === state.cellSel)) state.cellSel = null;
+  radar.setCells(shown, state.cellSel);
+  std.setCells(shown, state.cellSel, id => act(`cell:${id}`));
+  invalidate();
+}
+
 function act(a) {
   audio.keyClick();
   const [kind, ...rest] = a.split(':');
   const arg = rest.join(':');
   if (kind === 'tab') return arg === 'clock' ? setClock(true) : show(arg);
   if (kind === 'clockexit') return setClock(false);
+  if (kind === 'cell') {
+    state.cellSel = state.cellSel === arg ? null : arg;
+    applyCells();
+    if (state.cellSel && state.panel !== 'radar') show('radar');
+    return;
+  }
   if (kind === 'cmd') return exec(arg);
   if (kind === 'toggle') {
     if (state.open.has(arg)) state.open.delete(arg); else state.open.add(arg);
@@ -830,6 +855,7 @@ const jobs = {
     state.alerts = await api.getAlertsPoint(state.loc.lat, state.loc.lon);
     processAlerts();
     radar.setWarnings(allAlerts());
+    applyCells();
   },
   async afd() { state.afd = await api.getAFD(state.meta.office); },
   async spc() { state.spc = await api.getSPC(state.loc.lat, state.loc.lon); },
@@ -837,6 +863,7 @@ const jobs = {
     if (!state.meta?.state) return;
     state.areaAlerts = await api.getAlertsArea(state.meta.state);
     radar.setWarnings(allAlerts());
+    applyCells();
     std.setWarnings(allAlerts());
   },
   async radar() { radar.refresh(); std.refreshRadar(); },
@@ -885,6 +912,10 @@ const jobs = {
   async brief() { state.brief = await api.getBriefLocal(state.loc.lat, state.loc.lon); },
   async hwo() { state.hwo = await api.getHWO(state.meta.office, state.meta.zone); },
   async national() { state.national = await api.getNational(push.serverUrl()); },
+  async cells() {
+    state.cellsRaw = await api.getCells(push.serverUrl());
+    applyCells();
+  },
   async ltg() { state.ltg = await api.getLightning(push.serverUrl(), state.loc.lat, state.loc.lon); },
   async ltgAll() {
     state.ltgAll = await api.getLightningAll(push.serverUrl());
@@ -1047,7 +1078,7 @@ async function pushCommand(A, arg) {
     try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`); } catch (e) { log(`Test push failed: ${e.message}`); }
     return;
   }
-  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP|LIGHTNING)\s+(ON|OFF)$/.exec(A);
+  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP|LIGHTNING|CELLS)\s+(ON|OFF)$/.exec(A);
   if (m) { ps.types[m[1].toLowerCase()] = m[2] === 'ON'; return savePush(); }
   m = /^PLACE\s+(\d+)\s+(ON|OFF)$/.exec(A);
   if (m) {
@@ -1075,7 +1106,7 @@ async function pushCommand(A, arg) {
     log(`Push server set: ${settings.pushServer}`);
     return invalidate();
   }
-  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip|lightning> ON|OFF, PUSH LIGHTNING 10|20|30, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
+  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip|lightning|cells> ON|OFF, PUSH LIGHTNING 10|20|30, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
   show('sys');
 }
 
@@ -1174,6 +1205,7 @@ async function tick(force = false) {
     if ((key === 'brief' || key === 'national') && state.panel !== 'brief' && !clockOn) continue;
     if (key === 'ltg' && !(clockOn || state.panel === 'now')) continue;
     if (key === 'ltgAll' && state.panel !== 'radar') continue;
+    if (key === 'cells' && !(clockOn || ['now', 'radar', 'spc'].includes(state.panel))) continue;
     if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
