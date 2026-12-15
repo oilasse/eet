@@ -1,23 +1,23 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150043';
-import { load, save, settings, saveSettings } from './store.js?v=202612150043';
-import * as api from './api.js?v=202612150043';
-import * as P from './panels.js?v=202612150043';
-import * as audio from './audio.js?v=202612150043';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150043';
-import { Grid, Screen } from './grid.js?v=202612150043';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150043';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150043';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150043';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150043';
-import * as rsrc from './radarsrc.js?v=202612150043';
-import * as std from './radar.js?v=202612150043';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150043';
-import { parseCells, track } from './cells.js?v=202612150043';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150043';
-import * as ambient from './ambient.js?v=202612150043';
-import { shutter } from './shutter.js?v=202612150043';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150043';
-import * as push from './push.js?v=202612150043';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150056';
+import { load, save, settings, saveSettings } from './store.js?v=202612150056';
+import * as api from './api.js?v=202612150056';
+import * as P from './panels.js?v=202612150056';
+import * as audio from './audio.js?v=202612150056';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150056';
+import { Grid, Screen } from './grid.js?v=202612150056';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150056';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150056';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150056';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150056';
+import * as rsrc from './radarsrc.js?v=202612150056';
+import * as std from './radar.js?v=202612150056';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150056';
+import { parseCells, track } from './cells.js?v=202612150056';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150056';
+import * as ambient from './ambient.js?v=202612150056';
+import { shutter } from './shutter.js?v=202612150056';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150056';
+import * as push from './push.js?v=202612150056';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -683,6 +683,7 @@ function stepLog(maxLines) {
   if (Date.now() < nextLogAt && clockLog.length) return;
   const q = logQueue.shift();
   clockLog.push(`${logStamp()} ${q ? q.text : fillerLine()}`);
+  ambient.relay();
   while (clockLog.length > Math.max(4, maxLines)) clockLog.shift();
   nextLogAt = Date.now() + 20e3 + Math.random() * 20e3;
 }
@@ -865,6 +866,7 @@ function ambientTick() {
   const want = clockOn && settings.ambient.on && isNight();
   if (want) {
     ambient.update(ambientCond());
+    ambient.setMode(settings.ambient.mode);
     if (!ambient.isRunning()) ambient.start(audio.context(), settings.ambient.vol);
   } else if (ambient.isRunning()) ambient.stop(clockOn ? 20 : 2);
 }
@@ -1490,7 +1492,7 @@ async function run(key) {
     delete state.errors[key];
     state.ok[key] = Date.now();
     if (SNAP_KEYS.includes(key)) saveSnap();
-    if (clockOn) noteForLog(key);
+    if (clockOn) { noteForLog(key); ambient.seek(); }
   } catch (e) {
     if (token !== locToken) return;
     fail(key, e);
@@ -1762,14 +1764,15 @@ function exec(raw) {
     const a = settings.ambient;
     const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
     if (A === 'ON' || A === 'OFF') a.on = A === 'ON';
+    else if (A === 'INSIDE' || A === 'OUTSIDE') { a.mode = A.toLowerCase(); ambient.setMode(a.mode); }
     else if (m) a.vol = +m[1];
     else if (A === '+' || A === '-') a.vol = Math.max(1, Math.min(5, a.vol + (A === '+' ? 1 : -1)));
     else if (!A) a.on = !a.on;
-    else return log('Usage: AMBIENT ON|OFF, AMBIENT VOL 1-5');
+    else return log('Usage: AMBIENT ON|OFF, AMBIENT INSIDE|OUTSIDE, AMBIENT VOL 1-5');
     saveSettings();
     audio.unlock();
     ambient.setVolume(a.vol);
-    log(`Night ambience ${a.on ? `on, volume ${a.vol}${clockOn ? (isNight() ? '' : ' (starts at sunset)') : ' (plays in clock mode at night)'}` : 'off'}`);
+    log(`Night ambience ${a.on ? `on, ${a.mode}, volume ${a.vol}${clockOn ? (isNight() ? '' : ' (starts at sunset)') : ' (plays in clock mode at night)'}` : 'off'}`);
     ambientTick();
     return invalidate();
   }

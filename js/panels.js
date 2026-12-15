@@ -1,17 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612150043';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612150043';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612150043';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612150043';
-import { settings } from './store.js?v=202612150043';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612150043';
-import { outlookText } from './nowcast.js?v=202612150043';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612150043';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612150043';
-import * as push from './push.js?v=202612150043';
-export { modelsPanel } from './models.js?v=202612150043';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612150056';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612150056';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612150056';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612150056';
+import { settings } from './store.js?v=202612150056';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612150056';
+import { outlookText } from './nowcast.js?v=202612150056';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612150056';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612150056';
+import * as push from './push.js?v=202612150056';
+export { modelsPanel } from './models.js?v=202612150056';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -865,7 +865,8 @@ export function sys(state, w) {
   lines.push(L(seg('Clock night ambience', 'mid')));
   const am = settings.ambient;
   lines.push(...flow([btn('ON', 'cmd:AMBIENT ON', am.on), btn('OFF', 'cmd:AMBIENT OFF', !am.on), seg('  Volume', 'dim'), btn('-', 'cmd:AMBIENT -'), seg(` ${am.vol} `, 'hi'), btn('+', 'cmd:AMBIENT +')], w));
-  lines.push(...wrap('Rain, wind, thunder and crickets from the current weather, in clock mode between sunset and sunrise. Plays with the ringer switch on silent on iOS 17 and later.', w, 'dim'));
+  lines.push(...flow([seg('Listen from', 'dim'), btn('OUTSIDE', 'cmd:AMBIENT OUTSIDE', am.mode !== 'inside'), btn('INSIDE', 'cmd:AMBIENT INSIDE', am.mode === 'inside')], w));
+  lines.push(...wrap('Rain, wind, thunder and crickets from the current weather, in clock mode between sunset and sunrise. INSIDE puts the weather behind a window, with rain tapping the glass and gusts rattling the pane, and adds the terminal: fan, mains hum, drive seeks on data updates and relay clicks on log lines. Plays with the ringer switch on silent on iOS 17 and later.', w, 'dim'));
   // morning brief
   lines.push(blank());
   lines.push(L(seg('Morning brief push', 'mid')));
@@ -918,6 +919,7 @@ export function help(state, w) {
     ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],
     ['CLOCK', 'Bedside clock'],
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
+    ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],
     ['UNITS US|METRIC', 'Set units'],
     ['CRT ON|OFF', 'Screen effects'],
     ['SOUND ON|OFF', 'Sound'],
