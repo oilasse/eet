@@ -2,7 +2,7 @@
 // character, a CSS class and an optional click action. Rows are rendered as runs of
 // identical class/action, and only rows whose HTML changed are written to the DOM.
 
-import { fit } from './text.js?v=202612142356';
+import { fit } from './text.js?v=202612150015';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const esc = s => s.replace(/[&<>"]/g, c => ESC[c]);
@@ -53,6 +53,14 @@ export class Grid {
   hline(r, c, w) { this.rules.push(['h', r, c, w]); }
   vline(r, c, h) { this.rules.push(['v', r, c, h]); }
   box(r, c, h, w) { this.rules.push(['b', r, c, h, w]); }
+  // box with a title in its top edge: the top rule stops either side of the text
+  titledBox(r, c, h, w, title, cls = 'mid') {
+    this.rules.push(['bt', r, c, h, w]);
+    const t = ` ${title} `;
+    this.hline(r, c, 3);
+    this.hline(r, c + 2 + t.length, w - 2 - t.length);
+    this.put(r, c + 2, t, cls);
+  }
 
   rowHTML(r) {
     const ch = this.ch[r], cl = this.cl[r], ac = this.ac[r];
@@ -104,6 +112,7 @@ export class Screen {
     const X = c => Math.round((c + 0.5) * cw), Y = r => Math.round((r + 0.5) * lh);
     this.rulesEl.innerHTML = rules.map(([t, r, c, a, b]) => {
       if (t === 'h') return `<i class="rh" style="left:${X(c)}px;top:${Y(r)}px;width:${X(c + a - 1) - X(c)}px"></i>`;
+      if (t === 'bt') return `<i class="rb" style="left:${X(c)}px;top:${Y(r)}px;width:${X(c + b - 1) - X(c)}px;height:${Y(r + a - 1) - Y(r)}px;border-top-color:transparent"></i>`;
       if (t === 'v') return `<i class="rv" style="left:${X(c)}px;top:${Y(r) - Math.round(lh / 2)}px;height:${a * lh}px"></i>`;
       return `<i class="rb" style="left:${X(c)}px;top:${Y(r)}px;width:${X(c + b - 1) - X(c)}px;height:${Y(r + a - 1) - Y(r)}px"></i>`;
     }).join('');

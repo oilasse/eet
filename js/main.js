@@ -1,21 +1,22 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612142356';
-import { load, save, settings, saveSettings } from './store.js?v=202612142356';
-import * as api from './api.js?v=202612142356';
-import * as P from './panels.js?v=202612142356';
-import * as audio from './audio.js?v=202612142356';
-import { pressureNum, fmtTempC } from './units.js?v=202612142356';
-import { Grid, Screen } from './grid.js?v=202612142356';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612142356';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612142356';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612142356';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612142356';
-import * as rsrc from './radarsrc.js?v=202612142356';
-import * as std from './radar.js?v=202612142356';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612142356';
-import { parseCells, track } from './cells.js?v=202612142356';
-import { shutter } from './shutter.js?v=202612142356';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612142356';
-import * as push from './push.js?v=202612142356';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150015';
+import { load, save, settings, saveSettings } from './store.js?v=202612150015';
+import * as api from './api.js?v=202612150015';
+import * as P from './panels.js?v=202612150015';
+import * as audio from './audio.js?v=202612150015';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150015';
+import { Grid, Screen } from './grid.js?v=202612150015';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150015';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150015';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150015';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150015';
+import * as rsrc from './radarsrc.js?v=202612150015';
+import * as std from './radar.js?v=202612150015';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150015';
+import { parseCells, track } from './cells.js?v=202612150015';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150015';
+import { shutter } from './shutter.js?v=202612150015';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150015';
+import * as push from './push.js?v=202612150015';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -603,6 +604,114 @@ function nextHoursLine() {
   return `Next 6 hr: ${range}, ${rain}`;
 }
 
+// ------------------------------------------------------------------ clock extras
+// Mini radar: its own ASCII radar around home at a fixed zoom, looping the live mosaic.
+const miniRadar = new AsciiRadar(() => { miniVersion++; });
+let miniVersion = 0;
+let miniCache = { key: null, res: null };
+let miniFor = null;
+function miniFrame(night) {
+  const n = OFFSETS.length;
+  const step = night ? 1400 : 700;
+  const k = Math.floor(Date.now() / step) % (n + 3);     // hold on the latest frame a moment
+  return Math.min(k, n - 1);
+}
+function drawMiniRadar(G, r0, c0, h, w, night) {
+  if (!state.loc) return;
+  const key0 = `${state.loc.lat},${state.loc.lon}`;
+  if (miniFor !== key0) {
+    miniFor = key0;
+    miniRadar.center(state.loc.lat, state.loc.lon, 240 / Math.max(10, w));   // about 240 km across
+    miniRadar.setWarnings(allAlerts());
+  }
+  miniRadar.frame = miniFrame(night);
+  const key = `${miniRadar.frame}|${w}|${h}|${miniVersion}|${state.cellSel}`;
+  if (miniCache.key !== key) miniCache = { key, res: miniRadar.render(w, h) };
+  const res = miniCache.res;
+  // nothing in view: the big shutter turns in its place
+  const latestEmpty = miniRadar.frame === OFFSETS.length - 1 ? !res.echo : miniCache.empty;
+  if (miniRadar.frame === OFFSETS.length - 1 && !res.pending) miniCache.empty = !res.echo;
+  if (latestEmpty && !res.pending) {
+    const n = Math.min(15, h % 2 ? h : h - 1, Math.floor((w - 1) / 2) % 2 ? Math.floor((w - 1) / 2) : Math.floor((w - 1) / 2) - 1);
+    if (n >= 5) {
+      const art = shutter(n, (Date.now() / 1000) * (night ? 2 : 6), '%');
+      const top = r0 + Math.floor((h - n) / 2), left = c0 + Math.floor((w - art[0].length) / 2);
+      art.forEach((row, i) => { for (const mt of row.matchAll(/%+/g)) G.put(top + i, left + mt.index, mt[0], night ? 'dim' : 'mid'); });
+    }
+    return 'quiet';
+  }
+  res.lines.forEach((ln, i) => { if (i < h) G.line(r0 + i, c0, ln, w); });
+  const off = OFFSETS[miniRadar.frame];
+  return off ? `-${off} min` : 'latest';
+}
+
+// Data log: plain lines from real data, one every 20-40 seconds.
+const clockLog = [];
+const logQueue = [];
+let nextLogAt = 0;
+let fillerIdx = 0;
+const logStamp = () => clockNow();
+function queueLog(text, key) {
+  if (key && logQueue.some(q => q.key === key)) return;
+  logQueue.push({ text: ascii(text), key });
+  if (logQueue.length > 8) logQueue.shift();
+}
+function fillerLine() {
+  const p = state.obs?.p;
+  const opts = [];
+  if (state.loc) {
+    const t = sunTimes(state.loc.lat, state.loc.lon);
+    if (t.rise) {
+      const next = Date.now() < t.rise ? ['rises', t.rise] : Date.now() < t.set ? ['sets', t.set] : null;
+      if (next) opts.push(`SUN ${next[0]} ${fmtTime(new Date(next[1]).toISOString())}, day length ${Math.floor((t.set - t.rise) / 3600e3)}h ${Math.round(((t.set - t.rise) % 3600e3) / 60e3)}m`);
+    }
+  }
+  const ph = moonPhase();
+  opts.push(`MOON ${moonName(ph)}, ${moonLit(ph)}% lit`);
+  if (p) {
+    if (p.windSpeed?.value != null) opts.push(`WIND ${p.windDirection?.value != null ? dir8(p.windDirection.value) : 'VRB'} ${fmtSpeed(p.windSpeed)}${p.windGust?.value ? ` gust ${fmtSpeed(p.windGust)}` : ''}`);
+    if (p.barometricPressure?.value != null) opts.push(`PRES ${fmtPressure(p.barometricPressure)}`);
+    if (p.dewpoint?.value != null) opts.push(`DEW ${fmtTempC(p.dewpoint)}${p.relativeHumidity?.value != null ? `  RH ${Math.round(p.relativeHumidity.value)}%` : ''}`);
+    if (p.visibility?.value != null) opts.push(`VIS ${fmtDistance(p.visibility)}`);
+  }
+  const al = (state.alerts || []).filter(a => a.messageType !== 'Cancel');
+  opts.push(al.length ? `ALERTS ${al.map(a => a.event).join(', ')}` : 'ALERTS none active');
+  return opts[fillerIdx++ % opts.length];
+}
+function stepLog(maxLines) {
+  if (Date.now() < nextLogAt && clockLog.length) return;
+  const q = logQueue.shift();
+  clockLog.push(`${logStamp()} ${q ? q.text : fillerLine()}`);
+  while (clockLog.length > Math.max(4, maxLines)) clockLog.shift();
+  nextLogAt = Date.now() + 20e3 + Math.random() * 20e3;
+}
+// feed the log from data updates
+function noteForLog(key) {
+  const p = state.obs?.p;
+  if (key === 'obs' && p) {
+    const ts = p.timestamp;
+    if (ts && ts !== noteForLog.obsTs) {
+      noteForLog.obsTs = ts;
+      queueLog(`OBS ${state.obs.station?.id || ''} ${fmtTempC(p.temperature)} ${ascii(p.textDescription || '')}${p.windSpeed?.value != null ? `, wind ${fmtSpeed(p.windSpeed)}` : ''}`, 'obs');
+    }
+  }
+  if (key === 'radar') queueLog(`RADAR mosaic updated ${fmtTime(new Date().toISOString())}`, 'radar');
+  if (key === 'ltg' && state.ltg) {
+    const t = ltgText(state.ltg);
+    if (t !== noteForLog.ltg) { noteForLog.ltg = t; queueLog(`LTG ${t.replace(/^Lightning /, '')}`, 'ltg'); }
+  }
+  if (key === 'cells' && state.cells) {
+    const n = state.cells.filter(c => c.strong).length;
+    const line = cellLine(state);
+    const t = line ? `CELL ${line.replace(/^Cell /, '')}` : `CELLS ${n} strong cell${n === 1 ? '' : 's'} tracked nationwide`;
+    if (t !== noteForLog.cells) { noteForLog.cells = t; queueLog(t, 'cells'); }
+  }
+  if (key === 'alerts') {
+    const al = (state.alerts || []).filter(a => a.messageType !== 'Cancel').map(a => a.event).join(', ');
+    if (al !== noteForLog.alerts) { noteForLog.alerts = al; queueLog(al ? `ALERT ${al}` : 'ALERTS none active', 'alerts'); }
+  }
+}
+
 function drawClock(G) {
   const night = isNight();
   document.body.classList.add('clock');
@@ -624,48 +733,90 @@ function drawClock(G) {
   if (cline) info.push([seg(cline, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
   const tick_ = tickerText();
+  const bottom = tick_ ? 3 : 1;
+  const usable = rows - bottom - 1;                        // rows 1..usable
+  const wide = cols >= 90 || (cols >= 70 && cols > rows * 2.6);
+  // burn-in drift: one cell or row every few minutes
+  const dy = (Math.floor(m / 4) % 2), dx = cols > 60 ? (Math.floor(m / 6) % 2) : 0;
 
-  // two boxed panels: time on top, conditions below. Burn-in drift moves them a cell or two.
-  const dx = cols > 50 ? (m % 3) - 1 : 0, dy = (Math.floor(m / 3) % 3) - 1;
-  const bw = Math.min(cols - 4, 76);
-  const inner = bw - 4;
-  const wrapped = [[seg(dateLine().toUpperCase(), 'mid')], ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), inner, ln[0].c))];
-  const bottom = tick_ ? 3 : 1;                         // rows kept for the ticker
   const side = Math.max(cp.s.length + 1, cp.ampm.length) + 2;
-  let scale = 1;
-  for (const sc of [3, 2]) {
-    const w = bigText(time)[0].length * sc + side;
-    if (w <= inner && (5 * sc + 2) + 1 + (wrapped.length + 2) + bottom + 2 <= rows) { scale = sc; break; }
+  const timeBox = (bw, maxH) => {
+    let scale = 1;
+    for (const sc of [3, 2]) if (bigText(time)[0].length * sc + side <= bw - 4 && 5 * sc + 2 <= maxH) { scale = sc; break; }
+    return bigTextScaled(time, scale);
+  };
+  const drawTime = (r0, c0, bw, big) => {
+    G.box(r0, c0, big.length + 2, bw);
+    const tw = big[0].length + side;
+    const tl = c0 + Math.floor((bw - tw) / 2);
+    big.forEach((row, i) => G.put(r0 + 1 + i, tl, row, 'hi'));
+    G.put(r0 + 1, tl + big[0].length + 2, `:${cp.s}`, 'mid');
+    G.put(r0 + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
+    return big.length + 2;
+  };
+  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
+  const drawCond = (r0, c0, bw, lines, maxH) => {
+    const shown = lines.slice(0, Math.max(1, maxH - 2));
+    G.box(r0, c0, shown.length + 2, bw);
+    shown.forEach((ln, i) => G.line(r0 + 1 + i, c0 + 2, ln, bw - 4));
+    return shown.length + 2;
+  };
+  const skyOpts = (w, h) => ({
+    w, h, now: Date.now(), night,
+    sun: state.loc ? sunTimes(state.loc.lat, state.loc.lon) : null,
+    sky: skyFromObs(p),
+    windFrom: p?.windDirection?.value ?? null,
+    windMph: p?.windSpeed?.value != null ? p.windSpeed.value / 1.609 : 5,
+    ltgNear: !!state.ltg?.nearest,
+  });
+  const drawSky = (r0, c0, bw, bh) => {
+    G.titledBox(r0, c0, bh, bw, 'SKY');
+    skyScene(skyOpts(bw - 2, bh - 2)).forEach((ln, i) => G.line(r0 + 1 + i, c0 + 1, ln, bw - 2));
+  };
+  const drawRadarBox = (r0, c0, bw, bh) => {
+    const what = drawMiniRadar(G, r0 + 1, c0 + 1, bh - 2, bw - 2, night);
+    G.titledBox(r0, c0, bh, bw, what === 'quiet' ? 'RADAR  no rain nearby' : `RADAR ${what}`);
+  };
+  const drawLog = (r0, c0, w, n) => {
+    stepLog(n);
+    clockLog.slice(-n).forEach((ln, i) => G.put(r0 + i, c0, ln.slice(0, w), i === Math.min(n, clockLog.length) - 1 ? 'mid' : 'dim'));
+  };
+
+  if (wide) {
+    // landscape: time + conditions + log on the left, sky + radar on the right
+    const L = Math.max(34, Math.floor((cols - 5) * (cols > 110 ? 0.5 : 0.46)));
+    const R = cols - L - 5;
+    const lc = 2 + dx, rc = lc + L + 1;
+    let r = 1 + dy;
+    const big = timeBox(L, Math.floor(usable * 0.45));
+    r += drawTime(r, lc, L, big);
+    const cl = condLines(L);
+    const logN = Math.max(0, Math.min(6, usable - r - cl.length - 2));
+    r += drawCond(r, lc, L, cl, usable - r - Math.min(logN, 2) + 1);
+    const logRows = usable - r + 1;
+    if (logRows > 0) drawLog(r, lc + 1, L - 2, logRows);
+    const skyH = Math.max(6, Math.min(12, Math.floor((usable - dy) * 0.42)));
+    drawSky(1 + dy, rc, R, skyH);
+    const radH = usable - dy - skyH;
+    if (radH >= 5) drawRadarBox(1 + dy + skyH, rc, R, radH);
+  } else {
+    // portrait: stacked; lowest priority dropped first (log, radar, sky)
+    const bw = Math.min(cols - 4, 76);
+    const left = Math.max(1, Math.floor((cols - bw) / 2) + dx);
+    let r = 1 + dy;
+    const big = timeBox(bw, 17);
+    r += drawTime(r, left, bw, big);
+    const cl = condLines(bw);
+    r += drawCond(r, left, bw, cl, 12);
+    const rest = usable - r + 1;
+    const skyH = rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;
+    const logN = rest - skyH >= 10 ? 3 : 0;
+    const radH = rest - skyH - logN;
+    if (skyH) { drawSky(r, left, bw, skyH); r += skyH; }
+    if (radH >= 6) { drawRadarBox(r, left, bw, radH); r += radH; }
+    if (logN) drawLog(r, left + 1, bw - 2, logN);
   }
-  const big = bigTextScaled(time, scale);
-  const tH = big.length + 2, iH = wrapped.length + 2;
-  const stackH = tH + 1 + iH;
-  const free = rows - bottom - 2 - stackH;              // spare rows above the ticker
-  // keep the panels in the upper part when there's room for the shutter below; otherwise center
-  const shutterN = (() => { const n = Math.min(15, free - 3); return n >= 11 ? (n % 2 ? n : n - 1) : 0; })();
-  const top = Math.max(1, (shutterN ? Math.min(2, Math.floor(free / 4)) : Math.floor(free / 2) + 1) + dy);
-  const left = Math.max(1, Math.floor((cols - bw) / 2) + dx);
-  // time panel
-  G.box(top, left, tH, bw);
-  const tw = big[0].length + side;
-  const tl = left + Math.floor((bw - tw) / 2);
-  big.forEach((row, i) => G.put(top + 1 + i, tl, row, 'hi'));
-  G.put(top + 1, tl + big[0].length + 2, `:${cp.s}`, 'mid');
-  G.put(top + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
-  // conditions panel
-  const iTop = top + tH + 1;
-  G.box(iTop, left, iH, bw);
-  wrapped.forEach((ln, i) => G.line(iTop + 1 + i, left + 2, ln, inner));
-  // idle mark: a faint shutter below the panels, one notch per minute
-  if (shutterN && shutterN * 2 + 1 <= cols - 4) {
-    const art = shutter(shutterN, m * 10, '%');
-    const space = rows - bottom - 1 - (iTop + iH);
-    const r0 = iTop + iH + Math.floor((space - shutterN) / 2);
-    const c0 = Math.max(1, Math.floor((cols - art[0].length) / 2) + dx);
-    art.forEach((row, i) => {
-      for (const mt of row.matchAll(/%+/g)) G.put(r0 + i, c0 + mt.index, mt[0], 'dim');
-    });
-  }
+
   // brief ticker along the bottom; slower at night
   if (tick_) {
     const tw2 = cols - 4;
@@ -766,6 +917,7 @@ function applyCells() {
   const shown = state.cells.filter(c => c.strong).map(c => ({ ...c, track: track(c), big: c.tvs || c.meso || c.size >= 1 }));
   if (state.cellSel && !shown.some(c => c.id === state.cellSel)) state.cellSel = null;
   radar.setCells(shown, state.cellSel);
+  miniRadar.setCells(shown, state.cellSel);
   std.setCells(shown, state.cellSel, id => act(`cell:${id}`));
   invalidate();
 }
@@ -971,6 +1123,7 @@ const jobs = {
     state.alerts = await api.getAlertsPoint(state.loc.lat, state.loc.lon);
     processAlerts();
     radar.setWarnings(allAlerts());
+    miniRadar.setWarnings(allAlerts());
     applyCells();
   },
   async afd() { state.afd = await api.getAFD(state.meta.office); },
@@ -982,7 +1135,7 @@ const jobs = {
     applyCells();
     std.setWarnings(allAlerts());
   },
-  async radar() { radar.refresh(); std.refreshRadar(); },
+  async radar() { radar.refresh(); miniRadar.refresh(); std.refreshRadar(); },
   async grid() { state.grid = await api.getGrid(state.meta.gridUrl); },
   async hist() {
     if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
@@ -1043,6 +1196,7 @@ const jobs = {
   async ltgAll() {
     state.ltgAll = await api.getLightningAll(push.serverUrl());
     radar.setLightning(state.ltgAll.flashes);
+    miniRadar.setLightning(state.ltgAll.flashes);
     std.setLightning(state.ltgAll.flashes);
   },
   async favAlerts() {
@@ -1297,6 +1451,7 @@ async function run(key) {
     delete state.errors[key];
     state.ok[key] = Date.now();
     if (SNAP_KEYS.includes(key)) saveSnap();
+    if (clockOn) noteForLog(key);
   } catch (e) {
     if (token !== locToken) return;
     fail(key, e);
@@ -1319,7 +1474,7 @@ async function tick(force = false) {
   const now = Date.now();
   let obsRan = false;
   for (const key of Object.keys(EVERY)) {
-    if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar') continue;
+    if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar' && !clockOn) continue;
     if ((key === 'grid' || key === 'hist') && state.panel !== 'meteo') continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
@@ -1327,7 +1482,7 @@ async function tick(force = false) {
     if (key === 'hwo' && state.panel !== 'brief') continue;
     if ((key === 'brief' || key === 'national') && state.panel !== 'brief' && !clockOn) continue;
     if (key === 'ltg' && !(clockOn || state.panel === 'now')) continue;
-    if (key === 'ltgAll' && state.panel !== 'radar') continue;
+    if (key === 'ltgAll' && state.panel !== 'radar' && !clockOn) continue;
     if (key === 'radarSrc' && (state.panel !== 'radar' || rsrc.src.product === 'MOSAIC' || rsrc.src.archive)) continue;
     if (key === 'cells' && !(clockOn || ['now', 'radar', 'spc'].includes(state.panel))) continue;
     if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;

@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612142356';
+import { seg } from './text.js?v=202612150015';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -346,6 +346,7 @@ export class AsciiRadar {
 
     // echoes; frames past the real ones are nowcast projections
     const SX = 3, SY = 4;
+    let echo = 0;
     const lead = !this.frameLayers && this.frame >= OFFSETS.length ? this.leads[this.frame - OFFSETS.length] : 0;
     let field = null;
     let projecting = false;
@@ -373,6 +374,7 @@ export class AsciiRadar {
             }
           }
           if (v) {
+            echo++;
             const strong = Math.abs(v) >= 0.7;
             if (this.color) cl[r][c] = v < 0 ? (strong ? 'vi2' : 'vi1') : (strong ? 'vo2' : 'vo1');
             else { ch[r][c] = v < 0 ? (strong ? 'I' : 'i') : (strong ? 'O' : 'o'); cl[r][c] = strong ? 'hi' : ''; }
@@ -390,6 +392,7 @@ export class AsciiRadar {
             if (v > k) k = v;
           }
         }
+        if (k >= 0.22) echo++;
         if (k > 0 && this.color) {
           cl[r][c] = colorFor(k);
         } else if (k > 0) {
@@ -528,7 +531,7 @@ export class AsciiRadar {
       }
       return out;
     });
-    return { lines, pending: this.pending, blocked: this.blocked };
+    return { lines, pending: this.pending, blocked: this.blocked, echo };
   }
 
   // walk a segment in cell space, calling fn(row, col, slopeChar) for each cell it crosses
