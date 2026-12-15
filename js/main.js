@@ -1,28 +1,29 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150108';
-import { load, save, settings, saveSettings } from './store.js?v=202612150108';
-import * as api from './api.js?v=202612150108';
-import * as P from './panels.js?v=202612150108';
-import * as audio from './audio.js?v=202612150108';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150108';
-import { Grid, Screen } from './grid.js?v=202612150108';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150108';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150108';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150108';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150108';
-import * as rsrc from './radarsrc.js?v=202612150108';
-import * as std from './radar.js?v=202612150108';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150108';
-import { parseCells, track } from './cells.js?v=202612150108';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150108';
-import * as ambient from './ambient.js?v=202612150108';
-import { shutter } from './shutter.js?v=202612150108';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150108';
-import * as push from './push.js?v=202612150108';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150121';
+import { load, save, settings, saveSettings } from './store.js?v=202612150121';
+import * as api from './api.js?v=202612150121';
+import * as P from './panels.js?v=202612150121';
+import * as audio from './audio.js?v=202612150121';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150121';
+import { Grid, Screen } from './grid.js?v=202612150121';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150121';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150121';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150121';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150121';
+import * as rsrc from './radarsrc.js?v=202612150121';
+import * as std from './radar.js?v=202612150121';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150121';
+import { parseCells, track } from './cells.js?v=202612150121';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150121';
+import * as ambient from './ambient.js?v=202612150121';
+import { shutter } from './shutter.js?v=202612150121';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150121';
+import * as push from './push.js?v=202612150121';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
 
 const state = {
+  version: (new URL(import.meta.url).searchParams.get('v')) || 'dev',
   loc: load('loc', null),
   favs: load('favs', []),
   home: load('home', null),
@@ -1779,6 +1780,7 @@ function exec(raw) {
     if (rsrc.src.product === 'MOSAIC') { log(`Radar site ${A === 'AUTO' ? 'auto' : `K${rsrc.src.site}`}; pick N0B or N0S to use it.`); return; }
     return setProduct(rsrc.src.product);
   }
+  if (C === 'UPDATE' || C === 'RELOAD') { log('Checking for updates...'); checkUpdate(true); return; }
   if (C === 'AMBIENT') {
     const a = settings.ambient;
     const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
@@ -1889,10 +1891,33 @@ setInterval(() => { if (takeoverAlerts.length) { flash = !flash; draw(); } }, 50
 if (state.home && !samePlace(state.loc, state.home)) { state.loc = { ...state.home }; save('loc', state.loc); }
 loadSnap();
 syncPlaces();
+// Self-update: home-screen apps on iOS can keep running an old copy for a long time, so the
+// page asks the server which version is current and reloads itself onto it.
+const APP_VERSION = state.version;
+async function checkUpdate(force) {
+  let latest = null;
+  try {
+    const html = await (await fetch('./index.html?check=' + Date.now(), { cache: 'no-store' })).text();
+    latest = (/main\.js\?v=(\d+)/.exec(html) || [])[1] || null;
+  } catch { /* offline */ }
+  if (!latest) { if (force) log('Could not reach the server to check for updates.'); return; }
+  if (latest === APP_VERSION && !force) return;
+  if (latest === APP_VERSION) log(`Up to date (${APP_VERSION}). Reloading anyway.`);
+  // one automatic try per version so a stale CDN can't loop us
+  if (!force && sessionStorage.getItem('eet.updTried') === latest) return;
+  sessionStorage.setItem('eet.updTried', latest);
+  if (!force && clockOn && ambient.isRunning()) { log(`Update ${latest} ready; it applies when you leave the clock or type UPDATE.`); return; }
+  try { for (const k of await caches.keys()) if (k.startsWith('eet-')) await caches.delete(k); } catch { /* no cache api */ }
+  try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* ignore */ }
+  location.reload();
+}
+setTimeout(() => checkUpdate(false), 4000);
+setInterval(() => { if (!document.hidden && !(clockOn && ambient.isRunning())) checkUpdate(false); }, 30 * 60e3);
+
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
     // check for a new version whenever the app comes back to the front
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { reg.update().catch(() => {}); checkUpdate(false); } });
   }).catch(() => {});
   // tapping a notification (e.g. the morning brief) while EET is already open
   navigator.serviceWorker.addEventListener('message', e => {

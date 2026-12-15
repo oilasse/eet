@@ -1,17 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612150108';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612150108';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612150108';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612150108';
-import { settings } from './store.js?v=202612150108';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612150108';
-import { outlookText } from './nowcast.js?v=202612150108';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612150108';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612150108';
-import * as push from './push.js?v=202612150108';
-export { modelsPanel } from './models.js?v=202612150108';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612150121';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612150121';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612150121';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612150121';
+import { settings } from './store.js?v=202612150121';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612150121';
+import { outlookText } from './nowcast.js?v=202612150121';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612150121';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612150121';
+import * as push from './push.js?v=202612150121';
+export { modelsPanel } from './models.js?v=202612150121';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -884,6 +884,8 @@ export function sys(state, w) {
   lines.push(blank());
   lines.push(...wrap('Fan project, not affiliated with Valve.', w, 'dim'));
   lines.push(L(btn('SOURCE ON GITHUB', 'link:https://github.com/oilasse/eet')));
+  lines.push(blank());
+  lines.push(...wrap(`Version ${state.version || ''}. Type UPDATE to fetch the newest copy.`, w, 'dim'));
   return out(lines);
 }
 
@@ -921,6 +923,7 @@ export function help(state, w) {
     ['CLOCK', 'Bedside clock'],
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
     ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],
+    ['UPDATE', 'Fetch the newest version and reload'],
     ['AMBIENT MIX ON|OFF', 'Play under other audio (silent switch mutes)'],
     ['UNITS US|METRIC', 'Set units'],
     ['CRT ON|OFF', 'Screen effects'],
