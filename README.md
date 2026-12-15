@@ -9,6 +9,9 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 ## Features
 
 - **Brief:** a morning rundown on one screen: active alerts, a one-line summary, the next 4 days with rain bars, SPC Day 1-3 and Day 4-8 risk and WPC excessive-rainfall risk at your point, your NWS office's Hazardous Weather Outlook, the tropics (NHC storms and outlook areas for the Atlantic and East Pacific, JTWC warnings), and a CONUS summary: SPC risk by state, active tornado and severe thunderstorm watches, and WPC flood risk. National and tropical data come through the push server, since those sources don't allow requests from a web page. With push on, the brief can also arrive as a notification each morning at a time set in SYS; tapping it opens BRIEF.
+- **Radar products:** the national mosaic, or the nearest radar site's super-res reflectivity (N0B) and storm-relative velocity (N0S). In ASCII mode velocity is drawn as `i`/`I` inbound and `o`/`O` outbound (green and red blocks in true color). `SITE KGRK` picks a site.
+- **Radar history:** `RADAR 2024-05-06 9:00 PM` replays the two hours up to that time (location's local time) from IEM's archive; `<` and `>` step scan by scan through that day; `RADAR LIVE` returns.
+- **Satellite:** GOES-East visible, infrared or water vapor under the radar in both modes (`SAT VIS|IR|WV|OFF`); visible switches to infrared after dark.
 - **Storm tracks:** NEXRAD's own storm-cell tracking (via Iowa Environmental Mesonet). Strong cells (50+ dBZ, 0.75 in+ hail, 30%+ severe hail odds, rotation, or inside a warning) get 60-minute tracks with 15-minute ticks on both radar modes; tap a cell for hail, rotation, tops, VIL and when it passes you. NOW and the clock show a strong cell passing within 5 miles in the next hour, SPC lists the strongest cells within 100 miles, and push can warn when an unwarned strong cell will pass within 5 miles in the next 30 minutes.
 - **Lightning:** flashes from the GOES-East Geostationary Lightning Mapper, collected every 20 seconds by the push server. NOW and the clock show the nearest flash within 30 miles and the 15-minute count; both radar modes draw every flash of the last 15 minutes as `*` (newest brightest); push can alert when lightning comes within 10, 20 or 30 miles, again only after 30 minutes without any.
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
@@ -58,6 +61,10 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `PUSH ON` / `OFF` / `TEST` | Push notifications on this device |
 | `PUSH QUIET 22:00 07:00` | Quiet hours |
 | `PUSH LIGHTNING 10` / `20` / `30` | Lightning push distance in miles |
+| `RADAR N0B` / `N0S` / `MOSAIC` | Radar product |
+| `SITE KGRK` / `SITE AUTO` | Radar site for N0B and N0S |
+| `RADAR 2024-05-06 9:00 PM` / `RADAR LIVE` | Replay archived radar / back to live |
+| `SAT VIS` / `IR` / `WV` / `OFF` | Satellite underlay |
 | `PUSH SERVER <url>` | Push server address |
 | `HELP` | Command list |
 

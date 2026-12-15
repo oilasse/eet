@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612142006';
+import { seg } from './text.js?v=202612142356';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -54,6 +54,38 @@ function colorFor(k) {
   return k < 0.18 ? 'rc0' : k < 0.31 ? 'rc1' : k < 0.45 ? 'rc2' : k < 0.56 ? 'rc3' : k < 0.69 ? 'rc4' : k < 0.85 ? 'rc5' : 'rc6';
 }
 
+// Storm-relative velocity from the RIDGE color scale: greens/blues are inbound, reds/oranges
+// outbound, brighter is stronger, grey is near zero, purple is range folding (dropped).
+// Returns -1..1 (negative inbound), 0 for nothing, or NaN for near-zero echo.
+const vCache = new Map();
+function velocity(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let v = vCache.get(key);
+  if (v !== undefined) return v;
+  const max = Math.max(r, g, b), min = Math.min(r, g, b);
+  const s = max === 0 ? 0 : (max - min) / max;
+  let h = 0;
+  if (max !== min) {
+    if (max === r) h = ((g - b) / (max - min)) % 6;
+    else if (max === g) h = (b - r) / (max - min) + 2;
+    else h = (r - g) / (max - min) + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  const lum = (0.3 * r + 0.59 * g + 0.11 * b) / 255;
+  if (s < 0.22) v = NaN;                                   // grey: near-zero wind
+  else if (h >= 255 && h < 330) v = 0;                     // purple: range folded
+  else if (h >= 70 && h < 255) v = -Math.min(1, 0.25 + lum);   // inbound
+  else v = Math.min(1, 0.25 + lum);                        // outbound
+  vCache.set(key, v);
+  return v;
+}
+
+// Satellite brightness 0..1 (visible: reflectance, IR/WV: colder is brighter in IEM's grey ramps)
+function bright(r, g, b) { return (0.3 * r + 0.59 * g + 0.11 * b) / 255; }
+
+export const VEL_LEGEND = [['i', 'inbound'], ['I', 'strong in'], ['o', 'outbound'], ['O', 'strong out']];
+
 function levelFor(k) {
   return k < 0.3 ? 0 : k < 0.5 ? 1 : k < 0.85 ? 2 : 3;
 }
@@ -84,6 +116,9 @@ export class AsciiRadar {
     this.color = false;       // true: solid colored blocks instead of characters
     this.places = [];         // [{label, name, X, Y}]
     this.leads = [];          // nowcast lead times in minutes, set by main
+    this.frameLayers = null;  // tile layers per frame when not showing the live mosaic
+    this.decode = 'refl';     // 'refl' or 'vel'
+    this.satLayer = null;     // GOES underlay layer, or null
     this.loadBoundaries();
   }
 
@@ -181,11 +216,14 @@ export class AsciiRadar {
     return Math.max(3, Math.min(9, Math.round(Math.log2(2.5 / (256 * this.cw)))));
   }
 
+  // frame: an index into the live mosaic frames, or a tile layer name
   tile(frame, z, x, y) {
     const n = 1 << z;
     x = ((x % n) + n) % n;
     if (y < 0 || y >= n) return null;
-    const key = `${frame}|${z}|${x}|${y}`;
+    const live = typeof frame === 'number';
+    const layer = live ? (OFFSETS[frame] ? `nexrad-n0q-900913-m${String(OFFSETS[frame]).padStart(2, '0')}m` : 'nexrad-n0q-900913') : frame;
+    const key = `${layer}|${z}|${x}|${y}`;
     let t = this.tiles.get(key);
     if (t) {
       this.tiles.delete(key);
@@ -195,8 +233,6 @@ export class AsciiRadar {
     t = { data: null };
     this.tiles.set(key, t);
     if (this.tiles.size > 400) this.tiles.delete(this.tiles.keys().next().value);
-    const off = OFFSETS[frame];
-    const layer = off ? `nexrad-n0q-900913-m${String(off).padStart(2, '0')}m` : 'nexrad-n0q-900913';
     const img = new Image();
     img.crossOrigin = 'anonymous';
     this.pending++;
@@ -214,11 +250,12 @@ export class AsciiRadar {
       this.changed();
     };
     img.onerror = () => { this.pending--; t.data = new Uint8ClampedArray(0); this.changed(); };
-    img.src = `${ROOT}/${layer}/${z}/${x}/${y}.png?v=${this.stamp}`;
+    // live layers change every 5 minutes; timestamped (archive) layers never do
+    img.src = `${ROOT}/${layer}/${z}/${x}/${y}.png${live || /-0$/.test(layer) || /^goes/.test(layer) ? `?v=${this.stamp}` : ''}`;
     return null;
   }
 
-  sample(frame, z, X, Y) {
+  sample(frame, z, X, Y, fn = intensity) {
     const scale = 256 * (1 << z);
     const px = X * scale, py = Y * scale;
     const tx = Math.floor(px / 256), ty = Math.floor(py / 256);
@@ -227,7 +264,7 @@ export class AsciiRadar {
     const ix = Math.floor(px) - tx * 256, iy = Math.floor(py) - ty * 256;
     const i = (iy * 256 + ix) * 4;
     if (d[i + 3] < 16) return 0;
-    return intensity(d[i], d[i + 1], d[i + 2]);
+    return fn(d[i], d[i + 1], d[i + 2]);
   }
 
   // Pixel sample in world pixels at zoom z. undefined while the tile is still loading.
@@ -309,7 +346,7 @@ export class AsciiRadar {
 
     // echoes; frames past the real ones are nowcast projections
     const SX = 3, SY = 4;
-    const lead = this.frame >= OFFSETS.length ? this.leads[this.frame - OFFSETS.length] : 0;
+    const lead = !this.frameLayers && this.frame >= OFFSETS.length ? this.leads[this.frame - OFFSETS.length] : 0;
     let field = null;
     let projecting = false;
     if (lead) {
@@ -319,10 +356,32 @@ export class AsciiRadar {
       }
       projecting = true;
     }
+    const layer = this.frameLayers ? this.frameLayers[Math.min(this.frame, this.frameLayers.length - 1)] : this.frame;
     const at = (X, Y) => (projecting
       ? (this.nowcast.sampleAhead(field, X, Y, lead, z) || 0)
-      : this.sample(this.frame, z, X, Y));
-    for (let r = 0; r < h; r++) {
+      : this.sample(layer, z, X, Y));
+    if (this.decode === 'vel' && !projecting) {
+      // velocity: the strongest sample in each cell wins; letters i/I inbound, o/O outbound
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          let v = 0, calm = false;
+          for (let i = 0; i < SX; i++) {
+            for (let j = 0; j < SY; j++) {
+              const s = this.sample(layer, z, x0 + (c + (i + 0.5) / SX) * cw, y0 + (r + (j + 0.5) / SY) * chh, velocity);
+              if (Number.isNaN(s)) calm = true;
+              else if (Math.abs(s) > Math.abs(v)) v = s;
+            }
+          }
+          if (v) {
+            const strong = Math.abs(v) >= 0.7;
+            if (this.color) cl[r][c] = v < 0 ? (strong ? 'vi2' : 'vi1') : (strong ? 'vo2' : 'vo1');
+            else { ch[r][c] = v < 0 ? (strong ? 'I' : 'i') : (strong ? 'O' : 'o'); cl[r][c] = strong ? 'hi' : ''; }
+          } else if (calm && (r + c) % 2 === 0 && !this.color) {
+            ch[r][c] = '.'; cl[r][c] = 'dim';
+          }
+        }
+      }
+    } else for (let r = 0; r < h; r++) {
       for (let c = 0; c < w; c++) {
         let k = 0;
         for (let i = 0; i < SX; i++) {
@@ -342,9 +401,12 @@ export class AsciiRadar {
       }
     }
     // warm the other frames for this view
-    for (let f = 0; f < OFFSETS.length; f++) {
+    const all = this.frameLayers || OFFSETS.map((_, i) => i);
+    const lo = this.warmLo ?? 0, hi = this.warmHi ?? all.length - 1;     // archive: just the loop window
+    for (let fi = lo; fi <= hi && fi < all.length; fi++) {
       if (projecting) break;
-      if (f === this.frame) continue;
+      const f = all[fi];
+      if (fi === this.frame) continue;
       for (const [X, Y] of [[x0, y0], [x0 + w * cw, y0], [x0, y0 + h * chh], [x0 + w * cw, y0 + h * chh], [this.cx, this.cy]]) {
         const s = 256 * (1 << z);
         this.tile(f, z, Math.floor(X * s / 256), Math.floor(Y * s / 256));
@@ -440,6 +502,19 @@ export class AsciiRadar {
     if (this.loc) {
       const c = Math.floor((this.loc[0] - x0) / cw), r = Math.floor((this.loc[1] - y0) / chh);
       if (r >= 0 && r < h && c >= 0 && c < w) { ch[r][c] = 'X'; cl[r][c] = 'inv'; }
+    }
+
+    // satellite underlay: shade the background of cells that show no echo color
+    if (this.satLayer) {
+      const sz = Math.min(z, 7);
+      for (let r = 0; r < h; r++) {
+        for (let c = 0; c < w; c++) {
+          if (/\b(rc\d|vi\d|vo\d|inv)\b/.test(cl[r][c])) continue;
+          const b = this.sample(this.satLayer, sz, x0 + (c + 0.5) * cw, y0 + (r + 0.5) * chh, bright);
+          const lv = b > 0.72 ? 3 : b > 0.5 ? 2 : b > 0.3 ? 1 : 0;
+          if (lv) cl[r][c] = `${cl[r][c]} sat${lv}`.trim();
+        }
+      }
     }
 
     const lines = ch.map((row, r) => {

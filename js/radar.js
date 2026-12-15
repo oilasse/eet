@@ -3,9 +3,9 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612142006';
-import { esc, fmtTime } from './util.js?v=202612142006';
-import { getSPCPolygons } from './api.js?v=202612142006';
+import { settings } from './store.js?v=202612142356';
+import { esc, fmtTime } from './util.js?v=202612142356';
+import { getSPCPolygons } from './api.js?v=202612142356';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -20,9 +20,34 @@ let marker = null;
 let lastCenter = null;
 let lastSPC = 0;
 
-function tileUrl(offset) {
-  const layer = offset ? `nexrad-n0q-900913-m${String(offset).padStart(2, '0')}m` : 'nexrad-n0q-900913';
-  return `${TILE_ROOT}/${layer}/{z}/{x}/{y}.png?v=${stamp}`;
+// Frames: tile layer names from radarsrc (null = live mosaic). decodeKind 'vel' keeps the
+// velocity colors (amber can't show inbound vs outbound).
+let layerList = null;
+let decodeKind = 'refl';
+let satLayer = null;
+let satName = null;
+const mosaicLayer = off => (off ? `nexrad-n0q-900913-m${String(off).padStart(2, '0')}m` : 'nexrad-n0q-900913');
+function tileUrl(layer) {
+  const live = /^nexrad-|-0$|^goes/.test(layer);
+  return `${TILE_ROOT}/${layer}/{z}/{x}/{y}.png${live ? `?v=${stamp}` : ''}`;
+}
+const currentLayers = () => layerList || OFFSETS.map(mosaicLayer);
+
+export function setSource(layers, kind, sat) {
+  const same = JSON.stringify(layers) === JSON.stringify(layerList) && kind === decodeKind;
+  layerList = layers;
+  decodeKind = kind;
+  if (map && !same) buildFrames();
+  setSatellite(sat);
+}
+
+export function setSatellite(name) {
+  satName = name || null;
+  if (!map) return;
+  if (satLayer) { satLayer.remove(); satLayer = null; }
+  if (!satName) return;
+  satLayer = L.tileLayer(tileUrl(satName), { pane: 'sat', opacity: 0.75, maxNativeZoom: 8, maxZoom: 12, className: settings.radarTint === 'true' ? '' : 'sat-amber' });
+  satLayer.addTo(map);
 }
 
 // --- amber recolor -------------------------------------------------------
@@ -86,22 +111,42 @@ const AmberRadar = L.GridLayer.extend({
   },
 });
 
-function makeFrame(offset) {
+function makeFrame(layer) {
   const opts = { opacity: 0, maxNativeZoom: 10, maxZoom: 12, pane: 'radar', keepBuffer: 1, updateWhenIdle: true };
-  if (settings.radarTint === 'amber') return new AmberRadar({ ...opts, urlTemplate: tileUrl(offset), className: 'radar-amber' });
-  return L.tileLayer(tileUrl(offset), opts);
+  if (settings.radarTint === 'amber' && decodeKind === 'refl') return new AmberRadar({ ...opts, urlTemplate: tileUrl(layer), className: 'radar-amber' });
+  return L.tileLayer(tileUrl(layer), opts);
 }
 
+// Only the frames near the shown one exist as layers (an archive day can have 300 scans).
+let built = new Map();
 function buildFrames() {
-  for (const f of frames) map.removeLayer(f);
+  for (const f of built.values()) map.removeLayer(f);
+  built = new Map();
+  frames = [];
   stamp = Math.floor(Date.now() / 300000);
-  frames = OFFSETS.map(o => makeFrame(o).addTo(map));
-  showFrame(frameIdx);
+  showFrame(Math.min(frameIdx, currentLayers().length - 1));
+}
+
+function frameLayer(i) {
+  const name = currentLayers()[i];
+  if (!name) return null;
+  let f = built.get(name);
+  if (!f) {
+    f = makeFrame(name).addTo(map);
+    built.set(name, f);
+    if (built.size > 40) { const [k, old] = built.entries().next().value; map.removeLayer(old); built.delete(k); }
+  }
+  return f;
 }
 
 function showFrame(i) {
-  frameIdx = (i + frames.length) % frames.length;
-  frames.forEach((f, j) => f.setOpacity(j === frameIdx ? 0.92 : 0));
+  const n = currentLayers().length;
+  if (!n) return;
+  frameIdx = ((i % n) + n) % n;
+  const cur = frameLayer(frameIdx);
+  // keep the next few frames loaded so the loop plays smoothly
+  for (let k = 1; k <= 3; k++) frameLayer((frameIdx + k) % n);
+  for (const f of built.values()) f.setOpacity(f === cur ? 0.92 : 0);
 }
 
 async function loadBoundaries() {
@@ -131,6 +176,7 @@ export function initRadar(container) {
   map.attributionControl.setPrefix(false);
   container.addEventListener('pointerdown', e => e.stopPropagation());
   map.attributionControl.addAttribution('Radar: <a href="https://mesonet.agron.iastate.edu/" target="_blank" rel="noopener">IEM</a>/NWS · <a href="https://leafletjs.com" target="_blank" rel="noopener">Leaflet</a>');
+  map.createPane('sat').style.zIndex = 250;
   map.createPane('radar').style.zIndex = 300;
   map.createPane('spc').style.zIndex = 350;
   map.createPane('lines').style.zIndex = 400;
@@ -142,6 +188,7 @@ export function initRadar(container) {
   map.attributionControl.addAttribution('Lightning: NOAA GOES GLM');
   loadBoundaries().catch(() => {});
   buildFrames();
+  if (satName) setSatellite(satName);
 }
 
 // lightning: one canvas layer of small marks, newest brightest
@@ -229,6 +276,7 @@ export function setPlaces(list) {
 export function applyTint() {
   if (!map) return;
   buildFrames();
+  setSatellite(satName);
 }
 
 export function setFrame(i) {
@@ -272,10 +320,8 @@ export function refreshRadar() {
   const s = Math.floor(Date.now() / 300000);
   if (s === stamp) return;
   stamp = s;
-  frames.forEach((f, i) => {
-    if (f.setUrl) f.setUrl(tileUrl(OFFSETS[i]));
-    else { f.options.urlTemplate = tileUrl(OFFSETS[i]); f.redraw(); }
-  });
+  buildFrames();
+  if (satName) setSatellite(satName);
 }
 
 const RANK_STYLE = {

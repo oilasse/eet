@@ -32,6 +32,8 @@ if (settings.push.types.lightning === undefined) settings.push.types.lightning =
 if (settings.push.types.cells === undefined) settings.push.types.cells = true;
 if (![10, 20, 30].includes(settings.push.ltgMi)) settings.push.ltgMi = 10;
 
+if (!['off', 'vis', 'ir', 'wv'].includes(settings.sat)) settings.sat = 'off';
+if (!['MOSAIC', 'N0B', 'N0S'].includes(settings.radarProduct)) settings.radarProduct = 'MOSAIC';
 settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});
 
 export function saveSettings() {

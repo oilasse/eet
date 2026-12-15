@@ -1,20 +1,21 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612142006';
-import { load, save, settings, saveSettings } from './store.js?v=202612142006';
-import * as api from './api.js?v=202612142006';
-import * as P from './panels.js?v=202612142006';
-import * as audio from './audio.js?v=202612142006';
-import { pressureNum, fmtTempC } from './units.js?v=202612142006';
-import { Grid, Screen } from './grid.js?v=202612142006';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612142006';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612142006';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612142006';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND } from './asciiradar.js?v=202612142006';
-import * as std from './radar.js?v=202612142006';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612142006';
-import { parseCells, track } from './cells.js?v=202612142006';
-import { shutter } from './shutter.js?v=202612142006';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612142006';
-import * as push from './push.js?v=202612142006';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour } from './util.js?v=202612142356';
+import { load, save, settings, saveSettings } from './store.js?v=202612142356';
+import * as api from './api.js?v=202612142356';
+import * as P from './panels.js?v=202612142356';
+import * as audio from './audio.js?v=202612142356';
+import { pressureNum, fmtTempC } from './units.js?v=202612142356';
+import { Grid, Screen } from './grid.js?v=202612142356';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612142356';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612142356';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612142356';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612142356';
+import * as rsrc from './radarsrc.js?v=202612142356';
+import * as std from './radar.js?v=202612142356';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612142356';
+import { parseCells, track } from './cells.js?v=202612142356';
+import { shutter } from './shutter.js?v=202612142356';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612142356';
+import * as push from './push.js?v=202612142356';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -48,7 +49,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -59,7 +60,78 @@ const radar = new AsciiRadar(() => { radarVersion++; if (state.panel === 'radar'
 const nowcast = new Nowcast(radar);
 radar.nowcast = nowcast;
 radar.leads = LEAD_MINUTES;
-const frameCount = () => OFFSETS.length + (settings.radarMode === 'standard' ? 0 : LEAD_MINUTES.length);
+const realCount = () => Math.max(1, rsrc.frames().length);
+const frameCount = () => realCount() + (settings.radarMode === 'standard' || !rsrc.isLiveMosaic() ? 0 : LEAD_MINUTES.length);
+const SAT_LAYERS = { vis: 'goes_east_conus_ch02', ir: 'goes_east_conus_ch13', wv: 'goes_east_conus_ch09' };
+// Satellite underlay layer; visible turns to infrared after dark. None while replaying the archive.
+function satLayer() {
+  const s = settings.sat || 'off';
+  if (s === 'off' || rsrc.src.archive) return null;
+  return SAT_LAYERS[s === 'vis' && isNight() ? 'ir' : s] || null;
+}
+// Push the current product/site/archive frames to both radar views.
+function applySource(keepFrame = false) {
+  const fr = rsrc.frames();
+  const layers = rsrc.isLiveMosaic() ? null : fr.map(f => f.layer);
+  radar.frameLayers = layers;
+  radar.decode = rsrc.decoder();
+  radar.satLayer = satLayer();
+  const a = rsrc.src.archive;
+  radar.warmLo = a ? a.lo : undefined;
+  radar.warmHi = a ? a.hi : undefined;
+  std.setSource(layers, rsrc.decoder(), radar.satLayer);
+  radarCache.key = null;
+  if (!keepFrame) frame = a ? a.hi : realCount() - 1;
+  if (frame >= frameCount()) frame = realCount() - 1;
+  radar.frame = frame;
+  std.setFrame(Math.min(frame, realCount() - 1));
+  radar.changed();
+}
+async function ensureSite() {
+  if (rsrc.src.product === 'MOSAIC' || !state.loc) return;
+  if (rsrc.src.siteAuto || !rsrc.src.site) {
+    const id = await rsrc.nearestSite(state.loc.lat, state.loc.lon, rsrc.src.product);
+    if (id) rsrc.src.site = id;
+  }
+}
+async function setProduct(p) {
+  rsrc.src.product = p;
+  settings.radarProduct = p; saveSettings();
+  rsrc.src.live = null;
+  try {
+    await ensureSite();
+    if (rsrc.src.archive) await replay(rsrc.src.archive.at);
+    else await rsrc.refreshLive();
+  } catch (e) { log(`Radar: ${e.message}`); }
+  applySource();
+  if (p !== 'MOSAIC') log(`Radar: ${rsrc.PRODUCT_NAME[p]} from K${rsrc.src.site || '?'}`);
+  draw();
+}
+// Local-day bounds at the location for a moment in time.
+function localDay(ms) {
+  const tzName = state.meta?.timeZone;
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone: tzName, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(ms));
+  const p = Object.fromEntries(parts.map(x => [x.type, x.value]));
+  const start = zonedToUtc(+p.year, +p.month, +p.day, 0, 0);
+  return [start, start + 86400e3];
+}
+// Wall-clock time in the location's zone -> ms
+function zonedToUtc(y, mo, d, h, mi) {
+  const tzName = state.meta?.timeZone;
+  let t = Date.UTC(y, mo - 1, d, h, mi);
+  for (let i = 0; i < 2; i++) {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tzName, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
+    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute);
+    t += Date.UTC(y, mo - 1, d, h, mi) - shown;
+  }
+  return t;
+}
+async function replay(at) {
+  await ensureSite();
+  const [a, b] = localDay(at);
+  await rsrc.loadArchive(at, a - 2 * 3600e3, b);
+  if (playing) { clearInterval(playing); playing = null; }
+}
 let lastHeavyLog = 0;
 let radarVersion = 0;
 
@@ -319,20 +391,38 @@ function drawRadar(G) {
   const b = layout.body;
   const w = b.w;
   const ascii_ = settings.radarMode !== 'standard';
-  const header = [seg('Display EET-RDR-N0Q: '), seg('Base Reflectivity', 'mid')];
+  const P = rsrc.src.product;
+  const site = P === 'MOSAIC' ? '' : ` K${rsrc.src.site || '...'}`;
+  const header = [seg(`Display EET-RDR-${P === 'MOSAIC' ? 'N0Q' : P}${site}: `), seg(rsrc.PRODUCT_NAME[P], 'mid')];
   G.line(b.r0, b.c0, header, w);
-  if (frame >= frameCount()) frame = OFFSETS.length - 1;
-  const lead = frame >= OFFSETS.length ? LEAD_MINUTES[frame - OFFSETS.length] : 0;
-  const off = OFFSETS[Math.min(frame, OFFSETS.length - 1)];
+  if (frame >= frameCount()) frame = realCount() - 1;
+  const fr = rsrc.frames();
+  const lead = frame >= realCount() ? LEAD_MINUTES[frame - realCount()] : 0;
+  const curF = fr[Math.min(frame, fr.length - 1)] || {};
+  const arch = rsrc.src.archive;
+  const fmtArch = ms => `${new Intl.DateTimeFormat('en-US', { timeZone: state.meta?.timeZone, month: 'short', day: 'numeric', year: 'numeric' }).format(new Date(ms))} ${fmtTime(new Date(ms).toISOString())}`;
+  const when = lead ? seg(` +${lead} MIN FORECAST `, 'inv')
+    : arch ? seg(` ARCHIVE ${fmtArch(curF.time)} `, 'inv')
+    : curF.time ? seg(Date.now() - curF.time < 6 * 60e3 && frame === realCount() - 1 ? ' LATEST ' : ` -${Math.round((Date.now() - curF.time) / 60e3)} MIN `, 'hi')
+    : seg(curF.off ? ` -${curF.off} MIN ` : ' LATEST ', 'hi');
+  const satNow = satLayer();
+  const satLabel = { off: 'SAT OFF', vis: 'SAT VIS', ir: 'SAT IR', wv: 'SAT WV' }[settings.sat || 'off'] + (settings.sat === 'vis' && satNow === SAT_LAYERS.ir ? '>IR' : '');
   const ctl = flow([
-    btn('<', 'r:prev'), btn(playing ? 'PAUSE' : 'PLAY', 'r:play'), btn('>', 'r:next'),
-    lead ? seg(` +${lead} MIN FORECAST `, 'inv') : seg(off ? ` -${off} MIN ` : ' LATEST ', 'hi'),
+    btn('<', 'r:prev'), btn(playing ? 'PAUSE' : 'PLAY', 'r:play'), btn('>', 'r:next'), when,
+    ...(arch ? [btn('LIVE', 'r:live')] : []),
     btn('+', 'r:in'), btn('-', 'r:out'), btn('CENTER', 'r:center'),
     btn(ascii_ ? 'STANDARD' : 'ASCII', 'r:mode'),
     btn(settings.radarTint === 'true' ? 'AMBER' : 'COLOR', 'r:tint'),
+    ...['MOSAIC', 'N0B', 'N0S'].map(p => btn(p === 'MOSAIC' ? 'MOS' : p, `r:p-${p}`, P === p)),
+    btn(satLabel, 'r:sat', settings.sat && settings.sat !== 'off'),
   ], w);
   radar.color = settings.radarTint === 'true';
-  const legendItems = ascii_ && radar.color
+  const velItems = radar.color
+    ? [[seg(' ', 'vi2'), seg(' ', 'vi1'), seg(' inbound', 'dim')], [seg(' ', 'vo1'), seg(' ', 'vo2'), seg(' outbound', 'dim')]]
+    : VEL_LEGEND.map(([c, name]) => [seg(c, c === c.toUpperCase() ? 'hi' : ''), seg(` ${name}`, 'dim')]);
+  const legendItems = ascii_ && P === 'N0S'
+    ? [...velItems, [seg('X', 'inv'), seg(' you', 'dim')], [seg('*', 'ltg'), seg(' lightning', 'dim')], [seg('O', 'hi'), seg(':', 'mid'), seg(' cell track', 'dim')]]
+    : ascii_ && radar.color
     ? [
       [seg('light ', 'dim'), ...COLOR_LEGEND.map(([c]) => seg(' ', c)), seg(' intense', 'dim')],
       [seg('X', 'inv'), seg(' you', 'dim')],
@@ -350,6 +440,7 @@ function drawRadar(G) {
       [seg('O', 'hi'), seg(':', 'mid'), seg(' cell track 60 min', 'dim')],
     ]
     : [[seg('Standard map. Drag and pinch inside the map.', 'dim')], [seg('*', 'ltg'), seg(' lightning, last 15 min', 'dim'), seg('   o-- cell track, tap a cell', 'dim')]];
+  if (ascii_ && radar.satLayer) legendItems.push([seg(' ', 'sat3'), seg(` clouds (${radar.satLayer === SAT_LAYERS.vis ? 'visible' : radar.satLayer === SAT_LAYERS.ir ? 'infrared' : 'water vapor'})`, 'dim')]);
   const legendLines = [];
   let cur = [], cl = 0;
   for (const it of legendItems) {
@@ -369,7 +460,7 @@ function drawRadar(G) {
     wrap('Set a location first.', w, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0, ln, w));
   } else if (ascii_) {
     mapEl.hidden = true;
-    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}|${radar.color}|${state.cellSel}`;
+    const key = `${frame}|${radar.cx}|${radar.cy}|${radar.cw}|${w}|${mh}|${radarVersion}|${radar.color}|${state.cellSel}|${P}|${radar.satLayer}`;
     if (radarCache.key !== key) radarCache = { key, res: radar.render(w, mh) };
     const res = radarCache.res;
     res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
@@ -631,18 +722,34 @@ function setFrame(i) {
   const n = frameCount();
   frame = (i + n) % n;
   radar.frame = frame;
-  std.setFrame(Math.min(frame, OFFSETS.length - 1));
+  std.setFrame(Math.min(frame, realCount() - 1));
   draw();
+}
+
+// Step through the archive day; the 2-hour loop window follows the shown scan.
+function stepArchive(d) {
+  const a = rsrc.src.archive;
+  const i = Math.max(0, Math.min(a.layers.length - 1, frame + d));
+  if (i > a.hi || i < a.lo) { rsrc.setWindow(Math.max(i, Math.min(a.layers.length - 1, i))); applySource(true); }
+  setFrame(i);
 }
 
 function togglePlay() {
   if (playing) { clearInterval(playing); playing = null; draw(); return; }
   let held = false;
   playing = setInterval(() => {
+    const a = rsrc.src.archive;
+    if (a) {
+      const last = frame >= a.hi;
+      if (last && !held) { held = true; return; }
+      held = false;
+      setFrame(last ? a.lo : frame + 1);
+      return;
+    }
     if (frame === frameCount() - 1 && !held) { held = true; return; }
     held = false;
     setFrame(frame + 1);
-  }, 650);
+  }, rsrc.src.archive ? 350 : 650);
   draw();
 }
 
@@ -718,8 +825,17 @@ function act(a) {
   }
   if (kind === 'r') {
     const ascii_ = settings.radarMode !== 'standard';
-    if (arg === 'prev') { if (playing) togglePlay(); setFrame(frame - 1); }
-    if (arg === 'next') { if (playing) togglePlay(); setFrame(frame + 1); }
+    if (arg === 'prev') { if (playing) togglePlay(); if (rsrc.src.archive) stepArchive(-1); else setFrame(frame - 1); }
+    if (arg === 'next') { if (playing) togglePlay(); if (rsrc.src.archive) stepArchive(1); else setFrame(frame + 1); }
+    if (arg.startsWith('p-')) setProduct(arg.slice(2));
+    if (arg === 'sat') {
+      const order = ['off', 'vis', 'ir', 'wv'];
+      settings.sat = order[(order.indexOf(settings.sat || 'off') + 1) % order.length];
+      saveSettings();
+      applySource(true);
+      draw();
+    }
+    if (arg === 'live') exec('RADAR LIVE');
     if (arg === 'play') togglePlay();
     if (arg === 'in') { if (ascii_) radar.zoom(1 / 1.6); else std.zoomBy(1); draw(); }
     if (arg === 'out') { if (ascii_) radar.zoom(1.6); else std.zoomBy(-1); draw(); }
@@ -902,8 +1018,9 @@ const jobs = {
   },
   async mcompare() {
     const out = {};
-    const res = await Promise.allSettled(['gfs', 'ecmwf', 'rrfs'].map(k => api.getModelSeries(k, state.loc.lat, state.loc.lon)));
-    res.forEach((r, i) => { if (r.status === 'fulfilled') out[['gfs', 'ecmwf', 'rrfs'][i]] = r.value; });
+    const keys = ['gfs', 'ecmwf', 'rrfs', 'hrrr', 'aifs'];
+    const res = await Promise.allSettled(keys.map(k => api.getModelSeries(k, state.loc.lat, state.loc.lon)));
+    res.forEach((r, i) => { if (r.status === 'fulfilled') out[keys[i]] = r.value; });
     if (!Object.keys(out).length) throw res[0].reason || new Error('no model data');
     state.mcompare = out;
   },
@@ -912,6 +1029,12 @@ const jobs = {
   async brief() { state.brief = await api.getBriefLocal(state.loc.lat, state.loc.lon); },
   async hwo() { state.hwo = await api.getHWO(state.meta.office, state.meta.zone); },
   async national() { state.national = await api.getNational(push.serverUrl()); },
+  async radarSrc() {
+    await ensureSite();
+    const atLatest = frame >= realCount() - 1;
+    await rsrc.refreshLive();
+    applySource(!atLatest);
+  },
   async cells() {
     state.cellsRaw = await api.getCells(push.serverUrl());
     applyCells();
@@ -1205,6 +1328,7 @@ async function tick(force = false) {
     if ((key === 'brief' || key === 'national') && state.panel !== 'brief' && !clockOn) continue;
     if (key === 'ltg' && !(clockOn || state.panel === 'now')) continue;
     if (key === 'ltgAll' && state.panel !== 'radar') continue;
+    if (key === 'radarSrc' && (state.panel !== 'radar' || rsrc.src.product === 'MOSAIC' || rsrc.src.archive)) continue;
     if (key === 'cells' && !(clockOn || ['now', 'radar', 'spc'].includes(state.panel))) continue;
     if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
@@ -1225,6 +1349,7 @@ function setLocation(loc, announce = true) {
   if (announce) log(`Location set: ${loc.name}`);
   invalidate();
   tick(true);
+  if (rsrc.src.product !== 'MOSAIC' && rsrc.src.siteAuto) setProduct(rsrc.src.product);
 }
 
 // ------------------------------------------------------------------ alerts and takeover
@@ -1338,7 +1463,7 @@ function setOpt(key, val) {
   settings[key] = val;
   saveSettings();
   if (key === 'radarTint') { std.applyTint(); radarCache.key = null; }
-  if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; if (frame >= OFFSETS.length) setFrame(OFFSETS.length - 1); }
+  if (key === 'radarMode') { mapEl.hidden = true; radarCache.key = null; if (frame >= realCount()) setFrame(realCount() - 1); }
   invalidate();
 }
 
@@ -1407,6 +1532,45 @@ function exec(raw) {
     return log(`Usage: ${C} ON or ${C} OFF`);
   }
   if (C === 'RADAR' && (A === 'ASCII' || A === 'STANDARD')) { setOpt('radarMode', A.toLowerCase()); return show('radar'); }
+  if (C === 'RADAR' && ['MOSAIC', 'N0B', 'N0S'].includes(A)) { show('radar'); return setProduct(A); }
+  if (C === 'RADAR' && A === 'LIVE') {
+    rsrc.src.archive = null;
+    if (playing) togglePlay();
+    show('radar');
+    rsrc.refreshLive().catch(() => {}).then(() => { applySource(); log('Radar: live'); draw(); });
+    return;
+  }
+  if (C === 'RADAR' && /^\d{4}-\d{1,2}-\d{1,2}/.test(A)) {
+    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?)?$/.exec(A);
+    if (!m) return log('Usage: RADAR 2024-05-06 9:00 PM');
+    let h = m[4] ? +m[4] : 12, mi = m[5] ? +m[5] : 0;
+    if (m[6]) h = (h % 12) + (m[6] === 'PM' ? 12 : 0);
+    const at = zonedToUtc(+m[1], +m[2], +m[3], h, mi);
+    if (!(at < Date.now()) || at < Date.UTC(2010, 0, 1)) return log('Pick a time between 2010 and now.');
+    show('radar');
+    log('Loading archived radar...');
+    replay(at).then(() => {
+      applySource();
+      const a = rsrc.src.archive;
+      log(`Radar archive: ${a.hi - a.lo + 1} scans in the loop, ${a.layers.length} that day`);
+      togglePlay();
+    }).catch(e => log(`Radar archive: ${e.message}`));
+    return;
+  }
+  if (C === 'SITE') {
+    if (A === 'AUTO' || !A) { rsrc.src.siteAuto = true; settings.radarSite = ''; }
+    else { rsrc.src.siteAuto = false; rsrc.src.site = A.replace(/^K/, ''); settings.radarSite = rsrc.src.site; }
+    saveSettings();
+    if (rsrc.src.product === 'MOSAIC') { log(`Radar site ${A === 'AUTO' ? 'auto' : `K${rsrc.src.site}`}; pick N0B or N0S to use it.`); return; }
+    return setProduct(rsrc.src.product);
+  }
+  if (C === 'SAT') {
+    const v = { OFF: 'off', VIS: 'vis', VISIBLE: 'vis', IR: 'ir', INFRARED: 'ir', WV: 'wv', VAPOR: 'wv' }[A];
+    if (!v) return log('Usage: SAT OFF|VIS|IR|WV');
+    settings.sat = v; saveSettings();
+    applySource(true); show('radar');
+    return;
+  }
   if (C === 'TEST' && A === 'ALARM') return testAlarm();
   if (C === 'PUSH') return pushCommand(A, arg);
   if (C === 'BRIEF' && arg) return briefCommand(A);
@@ -1510,6 +1674,11 @@ if ('serviceWorker' in navigator) {
     window.history.replaceState(null, '', location.pathname);
   }
 }
+// radar product and site from last time
+rsrc.src.siteAuto = !settings.radarSite;
+if (settings.radarSite) rsrc.src.site = settings.radarSite;
+if (settings.radarProduct && settings.radarProduct !== 'MOSAIC' && state.loc) setProduct(settings.radarProduct);
+else if (settings.sat && settings.sat !== 'off') applySource();
 window.addEventListener('online', () => { draw(); tick(true); });
 window.addEventListener('offline', draw);
 

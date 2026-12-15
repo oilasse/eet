@@ -1,10 +1,10 @@
 // MODELS tab: deterministic model comparison, ensemble spread and an ASCII sounding
 // with surface-parcel thermodynamics computed in the browser.
 
-import { seg, L, blank, wrap, kv, btn, flow, table } from './text.js?v=202612142006';
-import { localHour, dayName, fmtDayTime, dir16 } from './util.js?v=202612142006';
-import { settings } from './store.js?v=202612142006';
-import { SND_LEVELS } from './api.js?v=202612142006';
+import { seg, L, blank, wrap, kv, btn, flow, table } from './text.js?v=202612142356';
+import { localHour, dayName, fmtDayTime, dir16 } from './util.js?v=202612142356';
+import { settings } from './store.js?v=202612142356';
+import { SND_LEVELS } from './api.js?v=202612142356';
 
 const metric = () => settings.units === 'metric';
 const toT = c => (c == null ? null : metric() ? c : c * 9 / 5 + 32);
@@ -169,7 +169,7 @@ function compare(state, w) {
   if (!base) return wrap('No model data returned.', w, 'mid');
   const i0 = hoursFrom(base.time);
   const times = base.time.slice(i0, i0 + 168);
-  const series = ['gfs', 'ecmwf', 'rrfs'].filter(k => d[k]).map(k => {
+  const series = ['gfs', 'ecmwf', 'aifs', 'rrfs', 'hrrr'].filter(k => d[k]).map(k => {
     const idx = new Map(d[k].time.map((t, i) => [t, i]));
     return { k, mark: k[0], temp: times.map(t => toT(d[k].temp[idx.get(t)] ?? null)), precip: times.map(t => d[k].precip[idx.get(t)] ?? null) };
   });
@@ -183,7 +183,7 @@ function compare(state, w) {
   const R = 8;
   const pos = v => (v == null ? -1 : Math.round(((v - lo) / Math.max(1, hi - lo)) * (R - 1)));
   const lines = [];
-  lines.push(...wrap(`Temperature (${tUnit()}, ${hpc} hr/col)   g GFS   e ECMWF   r RRFS   * agree`, w, 'dim'));
+  lines.push(...wrap(`Temperature (${tUnit()}, ${hpc} hr/col)   g GFS   e ECMWF   a AIFS   r RRFS   h HRRR   * agree`, w, 'dim'));
   for (let r = R - 1; r >= 0; r--) {
     let str = '';
     for (let c = 0; c < n; c++) {
@@ -204,11 +204,15 @@ function compare(state, w) {
     })),
     w
   ));
-  const rr = series.find(s => s.k === 'rrfs');
-  if (rr) {
+  const ends = [];
+  for (const k of ['rrfs', 'hrrr']) {
+    const rr = series.find(s => s.k === k);
+    if (!rr) continue;
     const last = rr.temp.reduce((a, v, i) => (v != null ? i : a), -1);
-    if (last >= 0 && last < times.length - 1) lines.push(blank(), ...wrap(`RRFS ends ${fmtDayTime(new Date(times[last]).toISOString())}.`, w, 'dim'));
+    if (last >= 0 && last < times.length - 1) ends.push(`${k.toUpperCase()} ends ${fmtDayTime(new Date(times[last]).toISOString())}.`);
   }
+  if (ends.length) lines.push(blank(), ...wrap(`${ends.join(' ')} AIFS is ECMWF's AI model, 6-hourly, smoothed to hourly.`, w, 'dim'));
+  else if (series.some(s => s.k === 'aifs')) lines.push(blank(), ...wrap("AIFS is ECMWF's AI model, 6-hourly, smoothed to hourly.", w, 'dim'));
   return lines;
 }
 
@@ -256,7 +260,7 @@ function ensemble(state, w) {
 function sounding(state, w) {
   const key = state.models.snd;
   const d = state.msnd?.[key];
-  const nav = flow([btn('GFS', 'sm:gfs', key === 'gfs'), btn('RRFS', 'sm:rrfs', key === 'rrfs'), btn('<', 'sh:-3'), btn('>', 'sh:3'), btn('NOW', 'sh:0')], w);
+  const nav = flow([btn('GFS', 'sm:gfs', key === 'gfs'), btn('RRFS', 'sm:rrfs', key === 'rrfs'), btn('HRRR', 'sm:hrrr', key === 'hrrr'), btn('<', 'sh:-3'), btn('>', 'sh:3'), btn('NOW', 'sh:0')], w);
   if (!d) return [...nav, blank(), ...wrap(state.errors.msnd ? `Sounding unavailable: ${state.errors.msnd}. Retrying.` : 'Retrieving sounding...', w, 'mid')];
   const i0 = hoursFrom(d.time);
   const i = Math.max(0, Math.min(d.time.length - 1, i0 + state.models.hourOff));

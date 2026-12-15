@@ -84,6 +84,12 @@ body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
 .rc4 { background: #f2961b; }
 .rc5 { background: #e01e1e; }
 .rc6 { background: #d61ad6; }
+.sat1 { background: rgba(255, 220, 150, 0.07); }
+.sat2 { background: rgba(255, 220, 150, 0.14); }
+.sat3 { background: rgba(255, 225, 170, 0.24); }
+.vi1 { background: #1f7a2a; } .vi2 { background: #3fe04a; }
+.vo1 { background: #8a1f1f; } .vo2 { background: #ff4a3a; }
+.sat-amber { filter: grayscale(1) sepia(1) saturate(1.6) brightness(0.85); }
 .ltg { color: #fff6d8; font-weight: 700; text-shadow: 0 0 4px rgba(255, 240, 200, 0.8); }
 .ltg2 { color: var(--fg-hi); }
 .ltg3 { color: var(--fg-mid); }

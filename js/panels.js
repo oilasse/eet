@@ -1,17 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612142006';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612142006';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612142006';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612142006';
-import { settings } from './store.js?v=202612142006';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612142006';
-import { outlookText } from './nowcast.js?v=202612142006';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612142006';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612142006';
-import * as push from './push.js?v=202612142006';
-export { modelsPanel } from './models.js?v=202612142006';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612142356';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612142356';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612142356';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612142356';
+import { settings } from './store.js?v=202612142356';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612142356';
+import { outlookText } from './nowcast.js?v=202612142356';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612142356';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612142356';
+import * as push from './push.js?v=202612142356';
+export { modelsPanel } from './models.js?v=202612142356';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -903,6 +903,10 @@ export function help(state, w) {
     ['PUSH ON|OFF|TEST', 'Push notifications on this device'],
     ['PUSH QUIET 22:00 07:00', 'Quiet hours for non-warning pushes'],
     ['PUSH LIGHTNING 10|20|30', 'Lightning push distance (miles)'],
+    ['RADAR N0B|N0S|MOSAIC', 'Radar product (site products use the nearest radar)'],
+    ['SITE KGRK / SITE AUTO', 'Radar site for N0B and N0S'],
+    ['RADAR 2024-05-06 9:00 PM', 'Replay archived radar; RADAR LIVE to return'],
+    ['SAT VIS|IR|WV|OFF', 'GOES-East satellite under the radar'],
     ['BRIEF', 'Morning brief'],
     ['BRIEF ON|OFF|TEST', 'Morning brief push; TEST sends it now'],
     ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],
