@@ -1,23 +1,23 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150104';
-import { load, save, settings, saveSettings } from './store.js?v=202612150104';
-import * as api from './api.js?v=202612150104';
-import * as P from './panels.js?v=202612150104';
-import * as audio from './audio.js?v=202612150104';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150104';
-import { Grid, Screen } from './grid.js?v=202612150104';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150104';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150104';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150104';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150104';
-import * as rsrc from './radarsrc.js?v=202612150104';
-import * as std from './radar.js?v=202612150104';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150104';
-import { parseCells, track } from './cells.js?v=202612150104';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150104';
-import * as ambient from './ambient.js?v=202612150104';
-import { shutter } from './shutter.js?v=202612150104';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150104';
-import * as push from './push.js?v=202612150104';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150108';
+import { load, save, settings, saveSettings } from './store.js?v=202612150108';
+import * as api from './api.js?v=202612150108';
+import * as P from './panels.js?v=202612150108';
+import * as audio from './audio.js?v=202612150108';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150108';
+import { Grid, Screen } from './grid.js?v=202612150108';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150108';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150108';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150108';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150108';
+import * as rsrc from './radarsrc.js?v=202612150108';
+import * as std from './radar.js?v=202612150108';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150108';
+import { parseCells, track } from './cells.js?v=202612150108';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150108';
+import * as ambient from './ambient.js?v=202612150108';
+import { shutter } from './shutter.js?v=202612150108';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150108';
+import * as push from './push.js?v=202612150108';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -1890,7 +1890,10 @@ if (state.home && !samePlace(state.loc, state.home)) { state.loc = { ...state.ho
 loadSnap();
 syncPlaces();
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+    // check for a new version whenever the app comes back to the front
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
   // tapping a notification (e.g. the morning brief) while EET is already open
   navigator.serviceWorker.addEventListener('message', e => {
     const p = e.data?.type === 'panel' && e.data.panel;

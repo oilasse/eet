@@ -2,35 +2,35 @@
 // connection. Weather data is not cached here; the app keeps its last good data itself.
 // tools/bump-version.sh updates the ?v= tags below along with the rest of the site.
 
-const VERSION = '?v=202612150104';
+const VERSION = '?v=202612150108';
 const CACHE = 'eet-' + VERSION.slice(3);
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/eet.css?v=202612150104',
-  './js/api.js?v=202612150104',
-  './js/ascii.js?v=202612150104',
-  './js/asciiradar.js?v=202612150104',
-  './js/audio.js?v=202612150104',
-  './js/grid.js?v=202612150104',
-  './js/main.js?v=202612150104',
-  './js/models.js?v=202612150104',
-  './js/push.js?v=202612150104',
-  './js/briefline.js?v=202612150104',
-  './js/radarsrc.js?v=202612150104',
-  './js/cells.js?v=202612150104',
-  './js/clockscene.js?v=202612150104',
-  './js/ambient.js?v=202612150104',
-  './js/shutter.js?v=202612150104',
-  './js/config.js?v=202612150104',
-  './js/nowcast.js?v=202612150104',
-  './js/panels.js?v=202612150104',
-  './js/radar.js?v=202612150104',
-  './js/store.js?v=202612150104',
-  './js/text.js?v=202612150104',
-  './js/units.js?v=202612150104',
-  './js/util.js?v=202612150104',
+  './css/eet.css?v=202612150108',
+  './js/api.js?v=202612150108',
+  './js/ascii.js?v=202612150108',
+  './js/asciiradar.js?v=202612150108',
+  './js/audio.js?v=202612150108',
+  './js/grid.js?v=202612150108',
+  './js/main.js?v=202612150108',
+  './js/models.js?v=202612150108',
+  './js/push.js?v=202612150108',
+  './js/briefline.js?v=202612150108',
+  './js/radarsrc.js?v=202612150108',
+  './js/cells.js?v=202612150108',
+  './js/clockscene.js?v=202612150108',
+  './js/ambient.js?v=202612150108',
+  './js/shutter.js?v=202612150108',
+  './js/config.js?v=202612150108',
+  './js/nowcast.js?v=202612150108',
+  './js/panels.js?v=202612150108',
+  './js/radar.js?v=202612150108',
+  './js/store.js?v=202612150108',
+  './js/text.js?v=202612150108',
+  './js/units.js?v=202612150108',
+  './js/util.js?v=202612150108',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/topojson-client.min.js',
@@ -94,7 +94,8 @@ self.addEventListener('fetch', e => {
   // pages: network first so updates show up, cached copy when offline
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
+      // GitHub Pages lets browsers hold pages for 10 minutes; ask past that so a new version shows on the next open
+      fetch(req, { cache: 'no-cache' })
         .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res; })
         .catch(() => caches.match('./index.html'))
     );
