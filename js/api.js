@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612160120';
+import { sleep } from './util.js?v=202612160127';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -383,6 +383,13 @@ function omUrl(base, lat, lon, extra) {
     latitude: r4(lat), longitude: r4(lon), timeformat: 'unixtime', timezone: 'GMT', ...extra,
   });
   return `${base}?${q}`;
+}
+
+// Hourly precipitation (mm, the hour ending at each time) from yesterday through today,
+// for an estimate of rain so far today where the station doesn't report it.
+export async function getRainEstimate(lat, lon) {
+  const j = await getJSON(omUrl(OM, lat, lon, { hourly: 'precipitation', past_days: '1', forecast_days: '1' }));
+  return { time: j.hourly.time.map(t => t * 1000), precip: j.hourly.precipitation };
 }
 
 // 2 m temperature (C) and precipitation (mm) for one deterministic model.

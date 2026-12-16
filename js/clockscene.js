@@ -3,7 +3,7 @@
 // by observed cover drifting with the wind, falling rain or snow, fog banks, and a lightning
 // flash when lightning is within 30 miles. Returns an array of rows of {t, c} segments.
 
-import { seg } from './text.js?v=202612160120';
+import { seg } from './text.js?v=202612160127';
 
 const SYNODIC = 29.530588853;
 const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
@@ -84,6 +84,14 @@ export function skyScene(o) {
     const y = Math.round((1 - Math.sin(Math.PI * f)) * Math.max(1, skyH - 4));
     return [y, x];
   };
+  // the sun's path for the day, dotted, under everything else
+  if (rise && set && w >= 14) {
+    for (let cx = 2; cx <= w - 4; cx += 2) {
+      const f = (cx - 2) / Math.max(1, w - 6);
+      const [y] = arc(f);
+      put(y + 1, cx, '.', sunUp ? 'dim' : 'dim');
+    }
+  }
   if (sunUp && rise && set) {
     const [y, x] = arc((o.now - rise) / (set - rise));
     put(y, x, ' \\|/ ', 'mid');
@@ -163,6 +171,14 @@ export function skyScene(o) {
 
   // ground
   for (let c = 0; c < w; c++) put(ground, c, hash(c * 0.7) > 0.86 ? (hash(c) > 0.5 ? '^' : '.') : '_', 'dim');
+  // rise and set times at the ends of the path, day length change in the middle
+  if (o.arc && w >= 14) {
+    const { left, right, mid } = o.arc;
+    const lab = (c, t) => { for (let i = 0; i < t.length; i++) { const x = c + i; if (x >= 0 && x < w) { ch[ground][x] = t[i]; cl[ground][x] = sunUp ? 'mid' : 'dim'; } } };
+    if (left) lab(0, left);
+    if (right) lab(w - right.length, right);
+    if (mid && (left || '').length + (right || '').length + mid.length + 4 <= w) lab(Math.floor((w - mid.length) / 2), mid);
+  }
 
   return ch.map((row, r) => {
     const out = [];

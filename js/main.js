@@ -1,24 +1,24 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612160120';
-import { load, save, settings, saveSettings } from './store.js?v=202612160120';
-import * as api from './api.js?v=202612160120';
-import * as P from './panels.js?v=202612160120';
-import * as audio from './audio.js?v=202612160120';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612160120';
-import { Grid, Screen } from './grid.js?v=202612160120';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612160120';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612160120';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612160120';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612160120';
-import * as rsrc from './radarsrc.js?v=202612160120';
-import * as std from './radar.js?v=202612160120';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612160120';
-import { parseCells, track } from './cells.js?v=202612160120';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612160120';
-import * as ambient from './ambient.js?v=202612160120';
-import * as wake from './wake.js?v=202612160120';
-import { shutter } from './shutter.js?v=202612160120';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612160120';
-import * as push from './push.js?v=202612160120';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612160127';
+import { load, save, settings, saveSettings } from './store.js?v=202612160127';
+import * as api from './api.js?v=202612160127';
+import * as P from './panels.js?v=202612160127';
+import * as audio from './audio.js?v=202612160127';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612160127';
+import { Grid, Screen } from './grid.js?v=202612160127';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612160127';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612160127';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612160127';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612160127';
+import * as rsrc from './radarsrc.js?v=202612160127';
+import * as std from './radar.js?v=202612160127';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612160127';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612160127';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612160127';
+import * as ambient from './ambient.js?v=202612160127';
+import * as wake from './wake.js?v=202612160127';
+import { shutter } from './shutter.js?v=202612160127';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612160127';
+import * as push from './push.js?v=202612160127';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -53,7 +53,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -516,11 +516,83 @@ function drawPrompt(G) {
   G.put(r, cx, v[pos] || ' ', 'curs');
 }
 
+// The warned storm nearest you: on a track that passes within 15 mi if there is one,
+// otherwise the closest warned cell.
+function takeoverStorm() {
+  if (!state.cells || !state.loc) return null;
+  const { lat, lon } = state.loc;
+  const near = nearPasses(state.cells, lat, lon, 15).filter(x => x.c.warned);
+  if (near.length) return { c: near[0].c, p: near[0].p };
+  let best = null;
+  for (const c of state.cells) {
+    if (!c.warned) continue;
+    const p = passing(c, lat, lon, 1e4, 1e4) || null;
+    const dKm = Math.hypot((c.lat - lat) * 111, (c.lon - lon) * 111 * Math.cos(lat * Math.PI / 180));
+    if (dKm > 160) continue;
+    if (!best || dKm < best.dKm) best = { c, p: null, dKm };
+  }
+  return best;
+}
+function stormLines(w) {
+  const s = takeoverStorm();
+  if (!s) return state.cells ? [] : wrap('Storm track: waiting for radar cell data...', w, 'mid');
+  const { c, p } = s;
+  const metric = settings.units === 'metric';
+  const from = compass16c((c.toward + 180) % 360);
+  const spd = metric ? `${Math.round(c.kmh)} km/h` : `${c.mph} mph`;
+  const lines = [];
+  if (p) {
+    const where = p.side === 'over you' ? 'over you' : `${p.mi} mi ${p.side} of you`;
+    lines.push(...wrap(p.min ? `STORM ETA ~${p.min} MIN FROM THE ${from}` : `STORM HERE NOW, FROM THE ${from}`, w, 'hi'));
+    lines.push(...wrap(`Cell ${c.storm}: ${hazardText(c)}. Passes ${where}, moving ${compass16c(c.toward)} ${spd}.`, w, 'hi'));
+  } else {
+    const mi = Math.round(s.dKm / 1.609);
+    const bearing = (Math.atan2((c.lon - state.loc.lon) * Math.cos(state.loc.lat * Math.PI / 180), c.lat - state.loc.lat) * 180 / Math.PI + 360) % 360;
+    lines.push(...wrap(`Nearest warned storm: cell ${c.storm}, ${metric ? `${Math.round(s.dKm)} km` : `${mi} mi`} ${compass16c(bearing)}, moving ${compass16c(c.toward)} ${spd}. ${hazardText(c)}. Not on a track within 15 mi in the next hour.`, w, 'mid'));
+  }
+  return lines;
+}
+
+// Takeover radar: its own loop, centered between you and the warned storm.
+const tkRadar = new AsciiRadar(() => { tkVersion++; });
+let tkVersion = 0, tkCache = { key: null }, tkFor = '';
+function drawTakeoverRadar(G, r0, c0, h, w) {
+  if (!state.loc) return;
+  const s = takeoverStorm();
+  const { lat, lon } = state.loc;
+  const cl = s && s.dKm !== undefined ? s.dKm : s ? Math.hypot((s.c.lat - lat) * 111, (s.c.lon - lon) * 111 * Math.cos(lat * Math.PI / 180)) : 0;
+  const km = Math.max(60, Math.min(260, cl * 2.4)) / Math.max(10, w);
+  const key0 = `${lat},${lon},${s ? s.c.id : ''},${w}`;
+  if (tkFor !== key0) {
+    tkFor = key0;
+    tkRadar.center(lat, lon, km);
+    if (s) {
+      const [ax, ay] = merc(lat, lon), [bx, by] = merc(s.c.lat, s.c.lon);
+      tkRadar.cx = (ax + bx) / 2; tkRadar.cy = (ay + by) / 2;
+    }
+    tkRadar.setWarnings(allAlerts());
+    const shown = (state.cells || []).filter(c => c.strong).map(c => ({ ...c, track: track(c), big: c.tvs || c.meso || c.size >= 1 }));
+    tkRadar.setCells(shown, s ? s.c.id : null);
+    tkRadar.refresh();
+  }
+  const n = OFFSETS.length;
+  tkRadar.frame = Math.min(Math.floor(Date.now() / 600) % (n + 3), n - 1);
+  const key = `${tkRadar.frame}|${w}|${h}|${tkVersion}`;
+  if (tkCache.key !== key) tkCache = { key, res: tkRadar.render(w - 2, h - 2) };
+  tkCache.res.lines.forEach((ln, i) => { if (i < h - 2) G.line(r0 + 1 + i, c0 + 1, ln, w - 2); });
+  const off = OFFSETS[tkRadar.frame];
+  G.titledBox(r0, c0, h, w, `RADAR ${off ? `-${off} min` : 'latest'}`);
+}
+
 function drawTakeover(G) {
   const cls = flash ? 'flash' : 'line';
   for (let c = 0; c < cols; c++) { G.put(0, c, '#', cls); G.put(rows - 1, c, '#', cls); }
   for (let r = 0; r < rows; r++) { G.put(r, 0, '#', cls); G.put(r, cols - 1, '#', cls); G.put(r, 1, '#', cls); G.put(r, cols - 2, '#', cls); }
-  const w = cols - 8;
+  // radar beside the text in landscape, under it in portrait
+  const wideTk = cols >= 90;
+  const radW = wideTk ? Math.min(60, Math.floor((cols - 8) * 0.42)) : cols - 8;
+  const radH = wideTk ? rows - 7 : (rows >= 38 ? Math.min(16, Math.floor(rows * 0.32)) : 0);
+  const w = wideTk ? cols - 8 - radW - 2 : cols - 8;
   const a = takeoverAlerts[0];
   const lines = [];
   const big = bigText('WARNING');
@@ -530,6 +602,8 @@ function drawTakeover(G) {
   lines.push(...wrap(a.event.toUpperCase(), w, 'hi'));
   lines.push(...wrap(a.senderName || 'National Weather Service', w, 'mid'));
   lines.push(...wrap(`Until ${new Date(a.ends || a.expires).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' })}`, w));
+  const sl = stormLines(w);
+  if (sl.length) { lines.push([seg('-'.repeat(w), 'line')]); lines.push(...sl); }
   lines.push([seg('-'.repeat(w), 'line')]);
   lines.push(...wrap(a.headline || '', w));
   if (a.instruction) { lines.push([seg('-'.repeat(w), 'line')]); lines.push(...wrap(a.instruction, w, 'hi')); }
@@ -539,12 +613,16 @@ function drawTakeover(G) {
     lines.push([seg('-'.repeat(w), 'line')]);
     lines.push(...wrap(`${takeoverAlerts.length - 1} more warning(s) for this location: ${takeoverAlerts.slice(1).map(x => x.event).join(', ')}`, w));
   }
-  const h = rows - 7;
+  const h = rows - 7 - (wideTk || !radH ? 0 : radH + 1);
   const maxOff = Math.max(0, lines.length - h);
   const off = Math.min(maxOff, Math.max(0, state.scroll.takeover || 0));
   state.scroll.takeover = off;
   for (let i = 0; i < h; i++) if (lines[off + i]) G.line(2 + i, 4, lines[off + i], w);
-  scrollBar(G, cols - 3, 2, h, lines.length, off);
+  scrollBar(G, 4 + w + (wideTk ? 0 : 1), 2, h, lines.length, off);
+  if (radH >= 6) {
+    if (wideTk) drawTakeoverRadar(G, 2, cols - 4 - radW, radH, radW);
+    else drawTakeoverRadar(G, 2 + h + 1, 4, radH, radW);
+  }
   mapRegion = null;
   layout.takeoverBody = { r0: 2, h, c0: 4, w };
   const label = takeoverAlerts.length > 1 ? 'ACKNOWLEDGE ALL' : 'ACKNOWLEDGE';
@@ -724,6 +802,84 @@ function noteForLog(key) {
   }
 }
 
+// Labels for the sky window's day arc: sunrise and sunset at the ends, and how much the day
+// grew or shrank since yesterday. At night it shows the next sunrise.
+function dayArc() {
+  if (!state.loc) return null;
+  const { lat, lon } = state.loc;
+  const now = Date.now();
+  const t = sunTimes(lat, lon);
+  if (!t.rise) return null;
+  const y = sunTimes(lat, lon, new Date(now - 86400e3));
+  const hm = ms => fmtTime(new Date(ms).toISOString()).replace(/\s?(AM|PM)$/i, (x, ap) => ap[0].toLowerCase());
+  const sec = Math.round(((t.set - t.rise) - (y.set - y.rise)) / 1000);
+  const dl = `${sec >= 0 ? '+' : '-'}${Math.floor(Math.abs(sec) / 60)}m${String(Math.abs(sec) % 60).padStart(2, '0')}s`;
+  if (now > t.set) {
+    const n = sunTimes(lat, lon, new Date(now + 86400e3));
+    const sn = Math.round(((n.set - n.rise) - (t.set - t.rise)) / 1000);
+    return { left: `rise ${hm(n.rise)}`, right: '', mid: `${sn >= 0 ? '+' : '-'}${Math.floor(Math.abs(sn) / 60)}m${String(Math.abs(sn) % 60).padStart(2, '0')}s` };
+  }
+  if (now < t.rise) return { left: `rise ${hm(t.rise)}`, right: '', mid: dl };
+  return { left: hm(t.rise), right: hm(t.set), mid: dl };
+}
+
+// Rain since local midnight: the station's hourly reports when it has any, otherwise the
+// Open-Meteo estimate for this spot.
+function rainToday() {
+  if (!state.meta?.timeZone) return null;
+  const [mid] = localDay(Date.now());
+  let st = 0, stAny = false;
+  if (state.hist) {
+    const per = {};
+    for (const p of state.hist) {
+      const ts = new Date(p.timestamp).getTime();
+      const v = p.precipitationLastHour?.value;
+      if (ts < mid || v == null) continue;
+      const mm = v * (p.precipitationLastHour.unitCode?.endsWith(':m') ? 1000 : 1);
+      const k = Math.floor((ts - 7 * 60e3) / 3600e3);     // the :53 report and its specials share an hour
+      per[k] = Math.max(per[k] || 0, mm);
+      stAny = true;
+    }
+    st = Object.values(per).reduce((a, b) => a + b, 0);
+  }
+  let est = null;
+  if (state.rainEst) {
+    est = 0;
+    state.rainEst.time.forEach((t, i) => { if (t > mid && t <= Date.now() + 1800e3) est += state.rainEst.precip[i] || 0; });
+  }
+  if (stAny && st > 0) return { mm: st, est: false };
+  if (est != null && est >= 0.25) return { mm: est, est: true };
+  if (stAny || est != null) return { mm: 0, est: !stAny };
+  return null;
+}
+function rainLine(bw) {
+  const r = rainToday();
+  if (!r) return null;
+  const metric = settings.units === 'metric';
+  const v = metric ? `${r.mm < 10 ? r.mm.toFixed(1) : Math.round(r.mm)} mm` : `${(r.mm / 25.4).toFixed(2)} in`;
+  const full = metric ? 25.4 : 25.4;                    // the bar fills at 1 inch (25 mm), then rescales
+  const scale = Math.max(full, r.mm);
+  const n = Math.max(6, Math.min(12, bw - 4 - 22));
+  const k = Math.round((r.mm / scale) * n);
+  return `RAIN TODAY ${v}${r.est ? ' est' : ''} [${'#'.repeat(k)}${'-'.repeat(n - k)}]`;
+}
+
+// After 8 PM: tomorrow's high and low, rain chance, conditions and sunrise.
+function tomorrowLine() {
+  if (!state.fc?.periods || !state.meta?.timeZone || !state.loc) return null;
+  const hr = localHour(Date.now());
+  if (hr < 20) return null;
+  const [, end] = localDay(Date.now());
+  const ps = state.fc.periods;
+  const day = ps.find(p => p.isDaytime && new Date(p.startTime).getTime() >= end - 3600e3);
+  const night = ps.find(p => !p.isDaytime && new Date(p.startTime).getTime() < end && new Date(p.endTime).getTime() > Date.now());
+  if (!day) return null;
+  const f = p => fmtFcTemp(p.temperature, p.temperatureUnit, false);
+  const pop = day.probabilityOfPrecipitation?.value;
+  const rise = sunTimes(state.loc.lat, state.loc.lon, new Date(end + 12 * 3600e3)).rise;
+  return `TOMORROW ${f(day)}${night ? `/${f(night)}` : ''}${settings.units === 'metric' ? 'C' : 'F'}  ${ascii(day.shortForecast || '')}${pop ? `, rain ${pop}%` : ''}${rise ? `. Sunrise ${fmtTime(new Date(rise).toISOString())}` : ''}`;
+}
+
 function drawClock(G) {
   const night = isNight();
   document.body.classList.add('clock');
@@ -735,8 +891,12 @@ function drawClock(G) {
   const info = [];
   const p = state.obs?.p;
   if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
+  const tml = tomorrowLine();
+  if (tml) info.push([seg(tml, 'mid')]);
   const nh = nextHoursLine();
   if (nh) info.push([seg(nh, 'mid')]);
+  const rl = rainLine(cols >= 90 ? 40 : Math.min(cols - 4, 76));
+  if (rl) info.push([seg(rl, 'mid')]);
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
@@ -780,6 +940,7 @@ function drawClock(G) {
     windFrom: p?.windDirection?.value ?? null,
     windMph: p?.windSpeed?.value != null ? p.windSpeed.value / 1.609 : 5,
     ltgNear: !!state.ltg?.nearest,
+    arc: dayArc(),
   });
   const drawSky = (r0, c0, bw, bh) => {
     G.titledBox(r0, c0, bh, bw, 'SKY');
@@ -876,7 +1037,15 @@ function dimLevel() {
   // no location yet: guess from the device's time zone
   const alt = state.loc ? sunAltitude(state.loc.lat, state.loc.lon) : sunAltitude(35, -new Date().getTimezoneOffset() / 4);
   const cl = v => Math.max(0, Math.min(1, v));
-  return { t1: cl((6 - alt) / 18), t2: cl((-12 - alt) / 18), alt };
+  // deep red over the middle of the night: from -12 degrees down to partway to the sun's
+  // lowest point tonight, which is much deeper in winter than in summer
+  let nadir = -50;
+  if (state.loc) {
+    const t = sunTimes(state.loc.lat, state.loc.lon);
+    if (t.rise) nadir = sunAltitude(state.loc.lat, state.loc.lon, (t.rise + t.set) / 2 + 12 * 3600e3);
+  }
+  const span = Math.max(8, (-12 - nadir) * 0.6);
+  return { t1: cl((6 - alt) / 18), t2: cl((-12 - alt) / span), alt };
 }
 let dimKey = '';
 function applyDim() {
@@ -1073,7 +1242,7 @@ function ambientCond() {
   };
 }
 function ambientTick() {
-  const want = clockOn && settings.ambient.on && isNight() && !alarm && Date.now() > ambientHold;
+  const want = clockOn && settings.ambient.on && isNight() && !alarm && !takeoverAlerts.length && Date.now() > ambientHold;
   if (want) {
     ambient.update(ambientCond());
     ambient.setMode(settings.ambient.mode);
@@ -1406,6 +1575,7 @@ const jobs = {
   },
   async radar() { radar.refresh(); miniRadar.refresh(); std.refreshRadar(); },
   async grid() { state.grid = await api.getGrid(state.meta.gridUrl); },
+  async rainEst() { state.rainEst = await api.getRainEstimate(state.loc.lat, state.loc.lon); },
   async hist() {
     if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
     const id = state.obs?.station?.id || state.stations[0]?.id;
@@ -1744,7 +1914,9 @@ async function tick(force = false) {
   let obsRan = false;
   for (const key of Object.keys(EVERY)) {
     if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar' && !clockOn) continue;
-    if ((key === 'grid' || key === 'hist') && state.panel !== 'meteo') continue;
+    if (key === 'grid' && state.panel !== 'meteo') continue;
+    if (key === 'hist' && state.panel !== 'meteo' && !clockOn) continue;
+    if (key === 'rainEst' && !clockOn) continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
     if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
@@ -1753,7 +1925,7 @@ async function tick(force = false) {
     if (key === 'ltg' && !(clockOn || state.panel === 'now')) continue;
     if (key === 'ltgAll' && state.panel !== 'radar' && !clockOn) continue;
     if (key === 'radarSrc' && (state.panel !== 'radar' || rsrc.src.product === 'MOSAIC' || rsrc.src.archive)) continue;
-    if (key === 'cells' && !(clockOn || ['now', 'radar', 'spc'].includes(state.panel))) continue;
+    if (key === 'cells' && !(clockOn || takeoverAlerts.length || ['now', 'radar', 'spc'].includes(state.panel))) continue;
     if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
@@ -1767,7 +1939,7 @@ function setLocation(loc, announce = true) {
   locToken++;
   state.loc = loc;
   save('loc', loc);
-  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, hist: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, brief: null, hwo: null, ltg: null, errors: {}, updated: {}, ok: {}, scroll: {} });
+  Object.assign(state, { meta: null, stations: null, obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null, grid: null, hist: null, rainEst: null, storm: null, favAlerts: null, outlook: null, mcompare: null, mens: {}, msnd: {}, brief: null, hwo: null, ltg: null, errors: {}, updated: {}, ok: {}, scroll: {} });
   centeredFor = null;
   if (state.panel === 'radar') centerRadarOnce();
   if (announce) log(`Location set: ${loc.name}`);
@@ -1802,6 +1974,7 @@ function processAlerts() {
   if (pend.length) {
     if (!was) { state.scroll.takeover = 0; log(`${pend[0].event} issued for this location`); }
     document.title = `${pend[0].event.toUpperCase()} | EET`;
+    if (ambient.isRunning()) ambient.stop(0.3);
     audio.startAlarm();
     cmdEl.blur();
   } else {
