@@ -97,14 +97,15 @@ body.crt #rules i { box-shadow: 0 0 3px rgba(232, 170, 52, 0.25); }
 .eet-place { white-space: nowrap; color: var(--fg); font-size: 12px; line-height: 18px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .eet-place b { background: var(--fg); color: var(--bg-ink); padding: 0 4px; text-shadow: none; }
 
-/* clock mode at night: dark amber, effects turned down */
-body.clock.night {
-  --fg: #7a5214; --fg-hi: #946318; --fg-mid: #5e3f10; --fg-dim: #4a320c; --line: #3e2a0a;
-  background: #0d0801;
+/* clock mode dims with the sun: colors are set on body by the dim schedule, and this layer
+   darkens the background from dusk to deep night */
+body.clock::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none;
+  background: var(--dim-bg, #0d0801); opacity: var(--dim-op, 0);
 }
-body.clock.night #screen { text-shadow: none; }
-body.clock.night #fx-scan { opacity: 0.35; animation: none; }
-body.clock.night #fx-vignette { display: none; }
+body.clock.dimfx #screen { text-shadow: none; }
+body.clock.dimfx #fx-scan { opacity: 0.35; animation: none; }
+body.clock.dimfx #fx-vignette { display: none; }
 
 #cmd {
   position: absolute;

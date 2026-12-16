@@ -1,17 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612150121';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612150121';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612150121';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612150121';
-import { settings } from './store.js?v=202612150121';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612150121';
-import { outlookText } from './nowcast.js?v=202612150121';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612150121';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612150121';
-import * as push from './push.js?v=202612150121';
-export { modelsPanel } from './models.js?v=202612150121';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612160120';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612160120';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612160120';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612160120';
+import { settings } from './store.js?v=202612160120';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612160120';
+import { outlookText } from './nowcast.js?v=202612160120';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612160120';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612160120';
+import * as push from './push.js?v=202612160120';
+export { modelsPanel } from './models.js?v=202612160120';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -860,6 +860,20 @@ export function sys(state, w) {
     lines.push(...flow([btn(ps.quiet.on ? `ON ${ps.quiet.start}-${ps.quiet.end}` : 'OFF', `cmd:PUSH QUIET ${ps.quiet.on ? 'OFF' : 'ON'}`, ps.quiet.on)], w));
     lines.push(...wrap('Change times: PUSH QUIET 22:00 07:00', w, 'dim'));
   }
+  // wake alarm
+  lines.push(blank());
+  lines.push(L(seg('Wake alarm', 'mid')));
+  const al = settings.alarm;
+  lines.push(...flow([btn('ON', 'cmd:ALARM ON', al.on), btn('OFF', 'cmd:ALARM OFF', !al.on), seg('  '), btn('TEST', 'cmd:ALARM TEST')], w));
+  lines.push([seg('Time  ', 'mid'), seg(fmtClockHM(al.time).padEnd(9), 'hi'), btn('-5 MIN', 'cmd:ALARM SHIFT -5'), seg(' '), btn('+5 MIN', 'cmd:ALARM SHIFT 5')]);
+  lines.push(...flow([seg('Days', 'dim'), ...['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'].map((d, i) => btn(d.slice(0, 2), `cmd:ALARM DAY ${d}`, !!al.days[i]))], w));
+  lines.push(...flow([seg('Tone', 'dim'), ...['BEEPER', 'BUZZER', 'BELL'].map(t => btn(t, `cmd:ALARM TONE ${t}`, al.tone === t))], w));
+  lines.push(...flow([seg('Earlier for bad weather', 'dim'), btn('ON', 'cmd:ALARM WEATHER ON', al.shift), btn('OFF', 'cmd:ALARM WEATHER OFF', !al.shift)], w));
+  lines.push(...wrap('Exact time: ALARM 6:30 AM. Bad weather in the two hours after the alarm moves it earlier: light rain 5 min, rain 10, storms 20, snow 25, ice 30. Dismissing opens the brief. Rings only while EET is open, best on the clock; a locked phone or closed app cannot ring.', w, 'dim'));
+  lines.push(blank());
+  lines.push(L(seg('Hourly chime', 'mid')));
+  lines.push(...flow([btn('ON', 'cmd:CHIME ON', settings.chime.on), btn('OFF', 'cmd:CHIME OFF', !settings.chime.on), seg('  '), btn('TEST', 'cmd:CHIME TEST')], w));
+  lines.push(...wrap('Two soft beeps on the hour in clock mode, day and night.', w, 'dim'));
   // night ambience
   lines.push(blank());
   lines.push(L(seg('Clock night ambience', 'mid')));
@@ -921,6 +935,9 @@ export function help(state, w) {
     ['BRIEF ON|OFF|TEST', 'Morning brief push; TEST sends it now'],
     ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],
     ['CLOCK', 'Bedside clock'],
+    ['ALARM 6:30 AM|ON|OFF|TEST', 'Wake alarm (rings while EET is open)'],
+    ['ALARM TONE|DAYS|WEATHER', 'Tone, days, earlier for bad weather'],
+    ['CHIME ON|OFF', 'Two beeps on the hour in clock mode'],
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
     ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],
     ['UPDATE', 'Fetch the newest version and reload'],

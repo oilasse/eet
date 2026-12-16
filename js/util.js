@@ -88,6 +88,22 @@ export function sunTimes(lat, lon, date = new Date()) {
   return { rise: ms(Jt - w / 360), set: ms(Jt + w / 360) };
 }
 
+// Sun altitude in degrees above the horizon (negative below), for brightness by twilight.
+export function sunAltitude(lat, lon, ms = Date.now()) {
+  const rad = Math.PI / 180;
+  const d = ms / 86400000 + 2440587.5 - 2451545;
+  const M = (357.5291 + 0.98560028 * d) * rad;
+  const C = (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) * rad;
+  const L = M + C + 102.9372 * rad + Math.PI;
+  const e = 23.4397 * rad;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const ra = Math.atan2(Math.sin(L) * Math.cos(e), Math.cos(L));
+  const sid = (280.16 + 360.9856235 * d) * rad + lon * rad;
+  const H = sid - ra;
+  const phi = lat * rad;
+  return Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(H)) / rad;
+}
+
 export function clockParts(ms = Date.now()) {
   const p = {};
   for (const x of df({ hour: 'numeric', minute: '2-digit', second: '2-digit', hour12: true }).format(new Date(ms)).split(/[: ]/)) p[Object.keys(p).length] = x;

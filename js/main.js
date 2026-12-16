@@ -1,23 +1,24 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612150121';
-import { load, save, settings, saveSettings } from './store.js?v=202612150121';
-import * as api from './api.js?v=202612150121';
-import * as P from './panels.js?v=202612150121';
-import * as audio from './audio.js?v=202612150121';
-import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612150121';
-import { Grid, Screen } from './grid.js?v=202612150121';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612150121';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612150121';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612150121';
-import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612150121';
-import * as rsrc from './radarsrc.js?v=202612150121';
-import * as std from './radar.js?v=202612150121';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612150121';
-import { parseCells, track } from './cells.js?v=202612150121';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612150121';
-import * as ambient from './ambient.js?v=202612150121';
-import { shutter } from './shutter.js?v=202612150121';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612150121';
-import * as push from './push.js?v=202612150121';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612160120';
+import { load, save, settings, saveSettings } from './store.js?v=202612160120';
+import * as api from './api.js?v=202612160120';
+import * as P from './panels.js?v=202612160120';
+import * as audio from './audio.js?v=202612160120';
+import { pressureNum, fmtTempC, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612160120';
+import { Grid, Screen } from './grid.js?v=202612160120';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612160120';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612160120';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612160120';
+import { AsciiRadar, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612160120';
+import * as rsrc from './radarsrc.js?v=202612160120';
+import * as std from './radar.js?v=202612160120';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612160120';
+import { parseCells, track } from './cells.js?v=202612160120';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612160120';
+import * as ambient from './ambient.js?v=202612160120';
+import * as wake from './wake.js?v=202612160120';
+import { shutter } from './shutter.js?v=202612160120';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612160120';
+import * as push from './push.js?v=202612160120';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -242,8 +243,16 @@ function panelOut(w) {
 
 function compose() {
   const G = new Grid(rows, cols);
+  applyDim();
   if (takeoverAlerts.length) {
     drawTakeover(G);
+    screen.draw(G);
+    cmdEl.style.display = 'none';
+    mapEl.hidden = true;
+    return;
+  }
+  if (alarm && !alarm.snoozeUntil) {
+    drawAlarm(G);
     screen.draw(G);
     cmdEl.style.display = 'none';
     mapEl.hidden = true;
@@ -256,7 +265,7 @@ function compose() {
     mapEl.hidden = true;
     return;
   }
-  document.body.classList.remove('clock', 'night');
+  document.body.classList.remove('clock', 'night', 'dimfx');
   cmdEl.style.display = '';
   const l = layout;
   // frame
@@ -757,7 +766,7 @@ function drawClock(G) {
     G.put(r0 + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
     return big.length + 2;
   };
-  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
+  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...(alarmLabel() ? [[seg(alarmLabel(), 'mid')]] : []), ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
   const drawCond = (r0, c0, bw, lines, maxH) => {
     const shown = lines.slice(0, Math.max(1, maxH - 2));
     G.box(r0, c0, shown.length + 2, bw);
@@ -778,7 +787,7 @@ function drawClock(G) {
   };
   const drawRadarBox = (r0, c0, bw, bh) => {
     const what = drawMiniRadar(G, r0 + 1, c0 + 1, bh - 2, bw - 2, night);
-    G.titledBox(r0, c0, bh, bw, what === 'quiet' ? 'RADAR  no rain nearby' : `RADAR ${what}`);
+    G.titledBox(r0, c0, bh, bw, what === 'quiet' ? 'RADAR  no rain nearby' : what ? `RADAR ${what}` : 'RADAR');
   };
   const drawLog = (r0, c0, w, n) => {
     stepLog(n);
@@ -850,6 +859,203 @@ function drawClock(G) {
   }
 }
 
+
+// ------------------------------------------------------------------ dim schedule
+// Brightness follows the sun: full in daylight, fading through dusk to dark amber, then deep
+// red through the middle of the night, and back up through dawn. Warnings and the alarm
+// put it back to full.
+const PAL = {
+  day: { fg: '#c39d38', hi: '#e6c464', mid: '#9a7a2c', dim: '#86622a', line: '#7f6422', bg: '#1c1103' },
+  night: { fg: '#7a5214', hi: '#946318', mid: '#5e3f10', dim: '#4a320c', line: '#3e2a0a', bg: '#0d0801' },
+  red: { fg: '#6e2410', hi: '#8a2e14', mid: '#53190a', dim: '#401307', line: '#341006', bg: '#070100' },
+};
+const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const mixHex = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+function dimLevel() {
+  if (takeoverAlerts.length || (alarm && !alarm.snoozeUntil)) return { t1: 0, t2: 0 };
+  // no location yet: guess from the device's time zone
+  const alt = state.loc ? sunAltitude(state.loc.lat, state.loc.lon) : sunAltitude(35, -new Date().getTimezoneOffset() / 4);
+  const cl = v => Math.max(0, Math.min(1, v));
+  return { t1: cl((6 - alt) / 18), t2: cl((-12 - alt) / 18), alt };
+}
+let dimKey = '';
+function applyDim() {
+  const b = document.body.style;
+  if (!clockOn) {
+    if (dimKey) { for (const k of ['--fg', '--fg-hi', '--fg-mid', '--fg-dim', '--line', '--dim-bg', '--dim-op']) b.removeProperty(k); dimKey = ''; }
+    return;
+  }
+  const { t1, t2 } = dimLevel();
+  const key = `${t1.toFixed(2)}|${t2.toFixed(2)}`;
+  if (key === dimKey) return;
+  dimKey = key;
+  const at = k => t2 > 0 ? mixHex(PAL.night[k], PAL.red[k], t2) : mixHex(PAL.day[k], PAL.night[k], t1);
+  b.setProperty('--fg', at('fg')); b.setProperty('--fg-hi', at('hi')); b.setProperty('--fg-mid', at('mid'));
+  b.setProperty('--fg-dim', at('dim')); b.setProperty('--line', at('line'));
+  b.setProperty('--dim-bg', at('bg'));
+  b.setProperty('--dim-op', String(t1));
+  document.body.classList.toggle('dimfx', t1 >= 0.5);
+}
+
+// ------------------------------------------------------------------ wake alarm and chime
+let alarm = null;                       // {base, eff, shift, snoozeUntil} while ringing or snoozed
+const alarmRun = load('alarmRun', { done: 0 });
+let ambientHold = 0;                    // after the alarm, ambience waits for the next sunset
+function tzParts(ms) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: state.meta?.timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { y: +p.year, mo: +p.month, d: +p.day, dow: wake.DAY_KEYS.indexOf(p.weekday.toUpperCase()) };
+}
+function nextAlarm(now = Date.now()) {
+  const a = settings.alarm;
+  if (!a.on || !a.days.some(Boolean)) return null;
+  const [H, M] = a.time.split(':').map(Number);
+  for (let i = -1; i <= 8; i++) {
+    const p = tzParts(now + i * 86400e3);
+    if (!a.days[p.dow]) continue;
+    const base = zonedToUtc(p.y, p.mo, p.d, H, M);
+    if (base <= alarmRun.done) continue;
+    const shift = a.shift ? wake.weatherShift(state.hourly?.periods, base, base + 2 * 3600e3) : null;
+    const eff = base - (shift ? shift.min * 60e3 : 0);
+    if (eff + 30 * 60e3 < now) continue;          // missed by more than half an hour (app was closed)
+    return { base, eff, shift };
+  }
+  return null;
+}
+const fmtAt = ms => fmtTime(new Date(ms).toISOString()).toUpperCase().replace(/\s?(AM|PM)$/, ' $1');
+function alarmLabel() {
+  if (alarm?.snoozeUntil) return `SNOOZED UNTIL ${fmtAt(alarm.snoozeUntil)}`;
+  const na = nextAlarm();
+  if (!na || na.eff - Date.now() > 24 * 3600e3) return null;
+  return `ALARM ${fmtAt(na.eff)}${na.shift ? ` (${na.shift.label}, -${na.shift.min})` : ''}`;
+}
+function ringAlarm() {
+  ambient.stop(1);
+  ambientHold = state.loc ? sunTimes(state.loc.lat, state.loc.lon).set || Date.now() + 12 * 3600e3 : Date.now() + 12 * 3600e3;
+  if (!takeoverAlerts.length) wake.ringTone(audio.context(), settings.alarm.tone);
+  if (clockOn) requestWake();
+  draw();
+}
+function alarmTick() {
+  const now = Date.now();
+  if (alarm) {
+    if (alarm.snoozeUntil && now >= alarm.snoozeUntil) { alarm.snoozeUntil = 0; ringAlarm(); log('Alarm (snooze over)'); }
+    else if (!alarm.snoozeUntil && takeoverAlerts.length && wake.toneRunning()) wake.stopTone();
+    else if (!alarm.snoozeUntil && !takeoverAlerts.length && !wake.toneRunning()) {
+      // the tone gives up after 10 minutes; leave the alarm handled
+      if (now - alarm.eff > 10 * 60e3 + (alarm.rang || 0)) dismissAlarm(false);
+      else wake.ringTone(audio.context(), settings.alarm.tone);
+    }
+    return;
+  }
+  const na = nextAlarm(now);
+  if (na && now >= na.eff) {
+    alarm = { ...na, snoozeUntil: 0 };
+    log(`Alarm ${fmtAt(na.base)}${na.shift ? `, ${na.shift.min} min early for ${na.shift.label.toLowerCase()}` : ''}`);
+    ringAlarm();
+  }
+}
+function snoozeAlarm() {
+  if (!alarm) return;
+  wake.stopTone();
+  alarm.snoozeUntil = Date.now() + 9 * 60e3;
+  alarm.rang = (alarm.rang || 0) + 9 * 60e3;
+  log(`Snoozed until ${fmtAt(alarm.snoozeUntil)}`);
+  draw();
+}
+function dismissAlarm(brief = true) {
+  if (!alarm) return;
+  wake.stopTone();
+  alarmRun.done = alarm.base;
+  save('alarmRun', alarmRun);
+  alarm = null;
+  log('Alarm dismissed');
+  if (brief) { if (clockOn) setClock(false); show('brief'); }
+  draw();
+}
+function drawAlarm(G) {
+  const cp = clockParts();
+  const big = bigText(`${cp.h}:${cp.m}`);
+  const lines = [];
+  let r = Math.max(1, Math.floor((rows - big.length - 10) / 2));
+  if (big[0].length <= cols - 4) big.forEach(row => { G.put(r++, Math.floor((cols - row.length) / 2), row, flash ? 'hi' : ''); });
+  else G.put(r++, Math.floor((cols - 5) / 2), `${cp.h}:${cp.m}`, 'hi');
+  r++;
+  const ctr = (t, c) => { if (t) G.put(r++, Math.max(1, Math.floor((cols - t.length) / 2)), t.slice(0, cols - 2), c); };
+  ctr(`${cp.ampm}  ${dateLine().toUpperCase()}`, 'mid');
+  r++;
+  ctr(alarm.shift ? `EARLY BY ${alarm.shift.min} MIN: ${alarm.shift.label}` : 'WAKE ALARM', 'hi');
+  const p = state.obs?.p;
+  if (p) ctr(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'mid');
+  r += 2;
+  const sn = '[ SNOOZE 9 MIN ]', ds = '[ DISMISS ]';
+  const c = Math.floor((cols - sn.length - ds.length - 3) / 2);
+  G.put(r, c, sn, 'inv', 'alarmsnooze');
+  G.put(r, c + sn.length + 3, ds, 'hi', 'alarmdismiss');
+  void lines;
+}
+let lastChime = '';
+function chimeTick() {
+  if (!clockOn || !settings.chime.on || takeoverAlerts.length || alarm) return;
+  const cp = clockParts();
+  const key = `${cp.h}${cp.ampm}`;
+  if (cp.m !== '00') { lastChime = ''; return; }
+  if (lastChime === key) return;
+  lastChime = key;
+  const c = audio.context();
+  if (!ambient.isRunning()) { try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* iOS 17+ */ } }
+  wake.chime(c);
+}
+setInterval(() => { alarmTick(); chimeTick(); }, 1000);
+
+async function alarmCommand(A) {
+  const a = settings.alarm;
+  const m = /^(\d{1,2}):?(\d{2})\s*(AM|PM)?$/.exec(A);
+  const dayMap = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+  if (A === 'ON' || A === 'OFF' || !A) a.on = A ? A === 'ON' : !a.on;
+  else if (m) {
+    let h = +m[1] % 12;
+    if (!m[3]) h = +m[1] % 24; else if (m[3] === 'PM') h += 12;
+    if (+m[2] > 59) return log('Usage: ALARM 6:30 AM');
+    a.time = `${String(h).padStart(2, '0')}:${m[2]}`;
+    a.on = true;
+  } else if (/^SHIFT\s+[+-]?\d+$/.test(A)) {
+    const [h, mm] = a.time.split(':').map(Number);
+    const t = (((h * 60 + mm + +A.split(/\s+/)[1]) % 1440) + 1440) % 1440;
+    a.time = `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`;
+  } else if (/^TONE\s+/.test(A)) {
+    const t = A.split(/\s+/)[1];
+    if (!wake.TONES.includes(t)) return log(`Tones: ${wake.TONES.join(', ')}`);
+    a.tone = t;
+  } else if (/^WEATHER\s+(ON|OFF)$/.test(A)) a.shift = A.endsWith('ON');
+  else if (/^DAYS\s+/.test(A)) {
+    const d = A.replace(/^DAYS\s+/, '');
+    if (d === 'ALL' || d === 'DAILY') a.days = [1, 1, 1, 1, 1, 1, 1].map(Boolean);
+    else if (d === 'WEEKDAYS') a.days = [0, 1, 1, 1, 1, 1, 0].map(Boolean);
+    else if (d === 'WEEKENDS') a.days = [1, 0, 0, 0, 0, 0, 1].map(Boolean);
+    else {
+      const ks = d.split(/[\s,]+/);
+      if (!ks.every(k => k in dayMap)) return log('Usage: ALARM DAYS WEEKDAYS|WEEKENDS|ALL or ALARM DAYS MON,TUE,FRI');
+      a.days = wake.DAY_KEYS.map(k => ks.includes(k));
+    }
+  } else if (/^DAY\s+\w{3}$/.test(A)) {
+    const i = dayMap[A.slice(4)];
+    if (i == null) return log('Usage: ALARM DAY MON');
+    a.days[i] = !a.days[i];
+  } else if (A === 'TEST') {
+    if (wake.toneRunning() && !alarm) { wake.stopTone(); return log('Alarm tone test stopped'); }
+    audio.unlock();
+    wake.ringTone(audio.context(), a.tone, 8000);
+    return log(`Alarm tone test: ${a.tone.toLowerCase()} for 8 seconds`);
+  } else if (A === 'SNOOZE') return snoozeAlarm();
+  else if (A === 'DISMISS' || A === 'STOP') return dismissAlarm();
+  else return log('Usage: ALARM 6:30 AM, ALARM ON|OFF, ALARM TONE BEEPER|BUZZER|BELL, ALARM DAYS WEEKDAYS, ALARM WEATHER ON|OFF, ALARM TEST');
+  saveSettings();
+  audio.unlock();
+  const na = nextAlarm();
+  log(a.on ? `Alarm ${fmtClock(a.time)}, ${a.days.every(Boolean) ? 'every day' : wake.DAY_KEYS.filter((k, i) => a.days[i]).join(' ')}, ${a.tone.toLowerCase()}${a.shift ? ', earlier for bad weather' : ''}${na ? `. Next: ${new Date(na.eff).toLocaleDateString([], { weekday: 'short' })} ${fmtAt(na.eff)}` : ''}. Rings only while EET is open.` : 'Alarm off');
+  invalidate();
+}
+
 // Night ambience: runs in clock mode between sunset and sunrise when turned on.
 function ambientCond() {
   const p = state.obs?.p;
@@ -867,7 +1073,7 @@ function ambientCond() {
   };
 }
 function ambientTick() {
-  const want = clockOn && settings.ambient.on && isNight();
+  const want = clockOn && settings.ambient.on && isNight() && !alarm && Date.now() > ambientHold;
   if (want) {
     ambient.update(ambientCond());
     ambient.setMode(settings.ambient.mode);
@@ -988,6 +1194,8 @@ function act(a) {
   const arg = rest.join(':');
   if (kind === 'tab') return arg === 'clock' ? setClock(true) : show(arg);
   if (kind === 'clockexit') return setClock(false);
+  if (kind === 'alarmsnooze') return snoozeAlarm();
+  if (kind === 'alarmdismiss') return dismissAlarm();
   if (kind === 'amb') { exitUntil = Date.now() + 5000; return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`); }
   if (kind === 'cell') {
     state.cellSel = state.cellSel === arg ? null : arg;
@@ -1779,6 +1987,16 @@ function exec(raw) {
     saveSettings();
     if (rsrc.src.product === 'MOSAIC') { log(`Radar site ${A === 'AUTO' ? 'auto' : `K${rsrc.src.site}`}; pick N0B or N0S to use it.`); return; }
     return setProduct(rsrc.src.product);
+  }
+  if (C === 'ALARM') return alarmCommand(A);
+  if (C === 'CHIME') {
+    if (A === 'ON' || A === 'OFF' || !A) settings.chime.on = A ? A === 'ON' : !settings.chime.on;
+    else if (A === 'TEST') { audio.unlock(); wake.chime(audio.context()); return log('Chime'); }
+    else return log('Usage: CHIME ON|OFF|TEST');
+    saveSettings();
+    audio.unlock();
+    log(`Hourly chime ${settings.chime.on ? 'on (clock mode)' : 'off'}`);
+    return invalidate();
   }
   if (C === 'UPDATE' || C === 'RELOAD') { log('Checking for updates...'); checkUpdate(true); return; }
   if (C === 'AMBIENT') {
