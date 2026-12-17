@@ -3,7 +3,7 @@
 // by observed cover drifting with the wind, falling rain or snow, fog banks, and a lightning
 // flash when lightning is within 30 miles. Returns an array of rows of {t, c} segments.
 
-import { seg } from './text.js?v=202612171338';
+import { seg } from './text.js?v=202612171410';
 
 const SYNODIC = 29.530588853;
 const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);

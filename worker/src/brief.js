@@ -8,6 +8,7 @@
 //   NHC outlooks (Atl, E Pac)    tgftp.nws.noaa.gov raw TWO text
 //   JTWC                         metoc.navy.mil JTWC RSS
 
+import { omRideUrl, rideHours, hourAt, wear } from '../../js/ride.js';
 import { GRID, CODES, RLE } from './states-grid.js';
 import { CAT_RANK, ERO_CATS, dayOutlook, briefLine } from '../../js/briefline.js';
 
@@ -304,13 +305,14 @@ export async function briefPush(rec, env, now = Date.now()) {
   const meta = rec.briefMeta;
   const tz = meta.tz || rec.tz || 'UTC';
   const soft = p => p.catch(() => null);
-  const [fc, hr, al, spc, ero, nat] = await Promise.all([
+  const [fc, hr, al, spc, ero, nat, rh] = await Promise.all([
     get(meta.forecast),
     soft(get(meta.hourly)),
     soft(get(`https://api.weather.gov/alerts/active?point=${key}`)),
     soft(spcLayer('Day 1 Categorical Outlook').then(id => (id == null ? [] : pointQuery(SPC_GIS, id, place.lat, place.lon, 'dn,label')))),
     soft(pointQuery(WPC_GIS, 0, place.lat, place.lon, 'dn')),
     soft(national(env, now)),
+    soft(get(omRideUrl(place.lat, place.lon, 1))),
   ]);
   const o = dayOutlook(fc.properties?.periods, hr?.properties?.periods, now);
   let spc1 = null;
@@ -326,5 +328,7 @@ export async function briefPush(rec, env, now = Date.now()) {
     temp: f => (f == null ? '--' : metric ? Math.round(((f - 32) * 5) / 9) : f),
     unit: metric ? 'C' : 'F',
   });
-  return { title: `EET morning brief - ${place.name}`, body, tag: 'brief', url: './?panel=brief' };
+  let wearLine = '';
+  try { if (rh) { const h = hourAt(rideHours(rh), now + 3600e3); const w = wear(h, !!rec.brief.ride); if (w) wearLine = ` Wear: ${w}.`; } } catch { /* no wear line */ }
+  return { title: `EET morning brief - ${place.name}`, body: body + wearLine, tag: 'brief', url: './?panel=brief' };
 }

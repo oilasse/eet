@@ -1,25 +1,26 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171338';
-import { load, save, settings, saveSettings } from './store.js?v=202612171338';
-import * as api from './api.js?v=202612171338';
-import * as P from './panels.js?v=202612171338';
-import * as audio from './audio.js?v=202612171338';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171338';
-import { Grid, Screen } from './grid.js?v=202612171338';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171338';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171338';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171338';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171338';
-import * as rsrc from './radarsrc.js?v=202612171338';
-import * as std from './radar.js?v=202612171338';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171338';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171338';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171338';
-import * as ambient from './ambient.js?v=202612171338';
-import * as tk from './timekeep.js?v=202612171338';
-import * as wake from './wake.js?v=202612171338';
-import { shutter } from './shutter.js?v=202612171338';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171338';
-import * as push from './push.js?v=202612171338';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171410';
+import { load, save, settings, saveSettings } from './store.js?v=202612171410';
+import * as api from './api.js?v=202612171410';
+import * as P from './panels.js?v=202612171410';
+import * as audio from './audio.js?v=202612171410';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171410';
+import { Grid, Screen } from './grid.js?v=202612171410';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171410';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171410';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171410';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171410';
+import * as rsrc from './radarsrc.js?v=202612171410';
+import * as std from './radar.js?v=202612171410';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171410';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171410';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171410';
+import * as ambient from './ambient.js?v=202612171410';
+import * as tk from './timekeep.js?v=202612171410';
+import * as wk from './work.js?v=202612171410';
+import * as wake from './wake.js?v=202612171410';
+import { shutter } from './shutter.js?v=202612171410';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171410';
+import * as push from './push.js?v=202612171410';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -52,9 +53,9 @@ let flash = false;
 
 const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
-  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
+  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['work', 'WORK', 'WORK'], ['ride', 'RIDE', 'RIDE'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -234,9 +235,11 @@ function draw() {
 
 let panelCache = { key: null, out: null };
 function panelOut(w) {
-  const key = `${state.panel}|${w}|${version}|${settings.units}`;
+  // TIME and WORK count down live
+  const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : 0;
+  const key = `${state.panel}|${w}|${version}|${settings.units}|${live}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news }[state.panel] || P.now;
+    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -899,13 +902,19 @@ function drawClock(G) {
   const info = [];
   const p = state.obs?.p;
   if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
+  const wl_ = P.workLine();
+  if (wl_) info.push([seg(wl_.t, wl_.c)]);
   for (const tl of timerLines()) info.push([seg(tl, 'hi')]);
+  const wear_ = P.wearLine(state);
+  if (wear_) info.push([seg(wear_.t, 'mid')]);
   const tml = tomorrowLine();
   if (tml) info.push([seg(tml, 'mid')]);
   const nh = nextHoursLine();
   if (nh) info.push([seg(nh, 'mid')]);
   const rl = rainLine(cols >= 90 ? 40 : Math.min(cols - 4, 76));
   if (rl) info.push([seg(rl, 'mid')]);
+  const ride_ = P.rideLine(state);
+  if (ride_) info.push([seg(ride_.t, 'mid')]);
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
@@ -1285,7 +1294,7 @@ async function snoozeCard() {
     log(`Snoozed: ${c.text || 'reminder'} at ${fmtAt(Date.now() + 10 * 60e3)}`);
   } catch (e) { log(`Snooze failed: ${e.message}`); }
   state.remCard = null;
-  draw();
+  invalidate();
 }
 function openRemCard(q) {
   if (!q.get('rem')) return;
@@ -1297,6 +1306,7 @@ function openRemCard(q) {
 const timerLines = () => tk.items.filter(t => t.kind === 'timer' && t.at > Date.now()).slice(0, 2)
   .map(t => `${(t.text || 'TIMER').toUpperCase()} ${tk.remaining(t.at)}`);
 setInterval(timeTick, 1000);
+setTimeout(() => { if (Object.keys(wk.work().shifts).length || wk.leaves().length) workSync(true); }, 6000);
 
 async function remindCommand(kind, arg) {
   const p = tk.parse(kind, arg);
@@ -1340,6 +1350,144 @@ function feedCommand(arg, A) {
   state.news = null;
   state.updated.news = 0;
   tick();
+  invalidate();
+}
+
+// ------------------------------------------------------------------ work shifts, rides, leave checks
+let workSyncing = null;
+function workSync(quiet = false) {
+  const home = state.home || state.loc;
+  workSyncing = (workSyncing || Promise.resolve()).then(async () => {
+    try {
+      const r = await wk.sync(home);
+      state.workStatus = r ? null : 'Push is off on this device: no shift reminders.';
+      if (r && !quiet && (r.added || r.removed)) log(`Shift reminders updated (${r.added} set, ${r.removed} removed)`);
+    } catch (e) { state.workStatus = `Could not update shift reminders: ${e.message}`; }
+    invalidate();
+  });
+  return workSyncing;
+}
+function workEdit(kind, arg) {
+  const W = wk.work();
+  const [k, which, delta] = arg.split(':');
+  if (kind === 'workoff') { delete W.shifts[k]; }
+  else {
+    const cur = W.shifts[k] || { ...(W.last || { s: '09:00', e: '17:00' }) };
+    if (kind === 'workadj') {
+      const [h, m] = cur[which].split(':').map(Number);
+      const t = (h * 60 + m + +delta + 1440) % 1440;
+      cur[which] = wk.hm(Math.floor(t / 60), t % 60);
+    }
+    W.shifts[k] = cur;
+    W.last = { s: cur.s, e: cur.e };
+  }
+  saveSettings();
+  invalidate();
+  clearTimeout(workEdit.t);
+  workEdit.t = setTimeout(() => workSync(), 1500);       // after the taps settle
+}
+// SHIFT MON 9-5, SHIFT NEXT FRI 2-10 PM, SHIFT TUE OFF, SHIFT 12/22 9-5
+function shiftCommand(arg) {
+  const m = /^(NEXT\s+)?(\w+|\d{1,2}\/\d{1,2})\s+(.+)$/i.exec(arg.trim());
+  if (!m) return log('Usage: SHIFT MON 9-5, SHIFT NEXT FRI 2-10 PM, SHIFT TUE OFF, SHIFT 12/22 9 AM-5 PM');
+  const day = m[2].toUpperCase().slice(0, 3);
+  let d;
+  const md = /^(\d{1,2})\/(\d{1,2})$/.exec(m[2]);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  if (md) { d = new Date(today.getFullYear(), +md[1] - 1, +md[2]); if (d < today) d.setFullYear(d.getFullYear() + 1); }
+  else if (wk.DAYS.includes(day)) {
+    if (m[1]) {
+      // NEXT MON: that day in next week (weeks start Monday)
+      d = wk.weekStart(today);
+      d.setDate(d.getDate() + 7 + ((wk.DAYS.indexOf(day) + 6) % 7));
+    } else {
+      d = new Date(today);
+      d.setDate(d.getDate() + ((wk.DAYS.indexOf(day) - d.getDay() + 7) % 7));
+    }
+  } else if (day === 'TOD') d = today;
+  else if (day === 'TOM') { d = new Date(today); d.setDate(d.getDate() + 1); }
+  else return log('Give a day: MON..SUN, TODAY, TOMORROW or a date like 12/22');
+  const k = wk.dateKey(d);
+  const W = wk.work();
+  if (/^OFF$/i.test(m[3].trim())) { delete W.shifts[k]; log(`${wk.DAYS[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}: off`); }
+  else {
+    const r = wk.parseRange(m[3]);
+    if (!r) return log('Could not read the times. Try SHIFT MON 9 AM-5 PM');
+    W.shifts[k] = r; W.last = { ...r };
+    log(`${wk.DAYS[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}: ${wk.fmtHM(r.s)} - ${wk.fmtHM(r.e)} (${wk.hours(r).toFixed(1)} h)`);
+  }
+  saveSettings();
+  workSync();
+  invalidate();
+}
+function rideCommand(A) {
+  const m = /^LIMIT\s+(MAXWIND|MINF|MAXF|MAXPOP|WIND|COLD|HEAT|RAIN)\s+(-?\d+)$/.exec(A);
+  if (m) {
+    const key = { MAXWIND: 'maxWind', WIND: 'maxWind', MINF: 'minF', COLD: 'minF', MAXF: 'maxF', HEAT: 'maxF', MAXPOP: 'maxPop', RAIN: 'maxPop' }[m[1]];
+    const lim = wk.rideCfg().limits;
+    const range = { maxWind: [5, 50], minF: [-10, 70], maxF: [70, 120], maxPop: [0, 100] }[key];
+    lim[key] = Math.max(range[0], Math.min(range[1], +m[2]));
+    saveSettings();
+    workSync(true);
+    return invalidate();
+  }
+  if (A) return log('Usage: RIDE, RIDE LIMIT WIND|COLD|HEAT|RAIN <n>');
+  show('ride');
+}
+function routeCommand(arg, A) {
+  const cfg = wk.rideCfg();
+  const m = /^(SAVE|START|END|REMOVE|DEL)\s+(.+)$/i.exec(arg.trim());
+  if (!m) return log('Usage: ROUTE SAVE <name> (start here), ROUTE END <name> (end here), ROUTE REMOVE <name>');
+  const name = m[2].trim().slice(0, 20);
+  let r = wk.route(name);
+  const verb = m[1].toUpperCase();
+  if (verb === 'REMOVE' || verb === 'DEL') {
+    if (!r) return log('No such route');
+    cfg.routes = cfg.routes.filter(x => x !== r);
+    if (wk.work().route === r.name) wk.work().route = null;
+    log(`Route removed: ${r.name}`);
+  } else {
+    if (!state.loc) return log('Set a location first (LOC).');
+    const here = { name: state.loc.name, lat: state.loc.lat, lon: state.loc.lon };
+    if (!r) { r = { name }; cfg.routes.push(r); }
+    if (verb === 'END') r.b = here; else r.a = here;
+    if (!wk.work().route) wk.work().route = r.name;
+    log(r.a && r.b ? `Route ${r.name}: ${r.a.name} to ${r.b.name}` : `Route ${r.name} ${verb === 'END' ? 'ends' : 'starts'} at ${here.name}. Now go to the other end and ROUTE ${verb === 'END' ? 'SAVE' : 'END'} ${r.name}.`);
+  }
+  saveSettings();
+  workSync(true);
+  invalidate();
+}
+// LEAVE WEEKDAYS 7:40 AM class, RETURN MON 4 PM class, LEAVE REMOVE 2, LEAVE (list)
+function leaveCommand(C, arg, A) {
+  const ls = wk.leaves();
+  if (!A) return show('ride');
+  const rm = /^(REMOVE|DEL)\s+(\d+)$/.exec(A);
+  if (rm) {
+    const l = ls[+rm[2] - 1];
+    if (!l) return log('No such leave check');
+    ls.splice(+rm[2] - 1, 1);
+    log('Leave check removed');
+  } else {
+    const words = arg.trim().split(/\s+/);
+    const d = words[0].toUpperCase();
+    let days;
+    if (d === 'DAILY' || d === 'EVERYDAY') days = 'daily';
+    else if (d === 'WEEKDAYS') days = 'weekdays';
+    else if (wk.DAYS.includes(d.slice(0, 3))) days = `w:${wk.DAYS.indexOf(d.slice(0, 3))}`;
+    else return log(`Usage: ${C} WEEKDAYS 7:40 AM <label or route>, ${C} MON 4 PM <label>`);
+    const t = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM|A|P)?$/i.exec(`${words[1] || ''}${/^(AM|PM|A|P)$/i.test(words[2] || '') ? words[2] : ''}`);
+    if (!t) return log('Give a time, like 7:40 AM');
+    let h = +t[1] % 12;
+    const ap = (t[3] || '').toUpperCase()[0];
+    if (!ap) h = +t[1] % 24; else if (ap === 'P') h += 12;
+    const rest = words.slice(/^(AM|PM|A|P)$/i.test(words[2] || '') ? 3 : 2).join(' ');
+    const r = wk.route(rest);
+    ls.push({ days, hm: wk.hm(h, +(t[2] || 0)), label: rest.slice(0, 30), route: r ? r.name : null, back: C === 'RETURN' });
+    log(`${C === 'RETURN' ? 'Return' : 'Leave'} check ${days === 'daily' ? 'daily' : days === 'weekdays' ? 'weekdays' : wk.DAYS[+days.slice(2)].toLowerCase()} at ${wk.fmtHM(wk.hm(h, +(t[2] || 0)))}${r ? `, route ${r.name}` : rest ? ` (${rest})` : ''}. Pushes 30 min before only if the weather is bad.`);
+  }
+  saveSettings();
+  workSync(true);
   invalidate();
 }
 
@@ -1418,7 +1566,7 @@ function tickerExtras() {
 // ------------------------------------------------------------------ navigation
 function show(panel) {
   state.panel = panel;
-  if (panel === 'time') tk.sync().then(ok => { if (ok) draw(); }).catch(() => {});
+  if (panel === 'time') tk.sync().then(ok => { if (ok) invalidate(); }).catch(() => {});
   if (panel === 'news') tick();
   if (panel === 'radar') { centerRadarOnce(); tick(); }
   if (panel === 'meteo' || panel === 'models' || panel === 'brief') tick();
@@ -1497,10 +1645,13 @@ function act(a) {
   if (kind === 'clockexit') return setClock(false);
   if (kind === 'alarmsnooze') return snoozeAlarm();
   if (kind === 'alarmdismiss') return dismissAlarm();
-  if (kind === 'remcancel') { tk.cancel(arg).then(() => { log('Cancelled'); draw(); }); return; }
+  if (kind === 'remcancel') { tk.cancel(arg).then(() => { log('Cancelled'); invalidate(); }); return; }
   if (kind === 'remsnooze') return snoozeCard();
-  if (kind === 'remdone') { state.remCard = null; return draw(); }
+  if (kind === 'remdone') { state.remCard = null; return invalidate(); }
   if (kind === 'timerstop') return stopTimerRing();
+  if (kind === 'workday') { state.workSel = state.workSel === arg ? null : arg; return invalidate(); }
+  if (kind === 'workdone') { state.workSel = null; return invalidate(); }
+  if (kind === 'workset' || kind === 'workoff' || kind === 'workadj') return workEdit(kind, arg);
   if (kind === 'amb') { exitUntil = Date.now() + 5000; return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`); }
   if (kind === 'cell') {
     state.cellSel = state.cellSel === arg ? null : arg;
@@ -1716,6 +1867,8 @@ const jobs = {
     state.news = urls.length ? await push.news(urls) : { feeds: [] };
   },
   async remSync() { await tk.sync(); },
+  async ride() { state.ride = await api.getRide(state.loc.lat, state.loc.lon); },
+  async air() { state.air = await api.getAir(state.loc.lat, state.loc.lon); },
   async rainEst() { state.rainEst = await api.getRainEstimate(state.loc.lat, state.loc.lon); },
   async hist() {
     if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
@@ -1838,8 +1991,8 @@ function pushBody() {
   let tz = 'UTC';
   try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { /* keep UTC */ }
   const bp = state.home || state.loc;
-  const brief = { on: !!settings.brief.on, time: settings.brief.time, units: settings.units, place: bp ? { name: bp.name, lat: bp.lat, lon: bp.lon } : null };
-  return { places, types: ps.types, quiet: ps.quiet, ltgMi: ps.ltgMi, tz, brief };
+  const brief = { on: !!settings.brief.on, time: settings.brief.time, units: settings.units, place: bp ? { name: bp.name, lat: bp.lat, lon: bp.lon } : null, ride: !!wk.work().ride };
+  return { places, types: ps.types, quiet: ps.quiet, ltgMi: ps.ltgMi, tz, brief, aqiMax: ps.aqiMax || 101 };
 }
 
 // BRIEF ON|OFF, BRIEF TIME hh:mm, BRIEF TEST
@@ -1935,7 +2088,9 @@ async function pushCommand(A, arg) {
     try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`); } catch (e) { log(`Test push failed: ${e.message}`); }
     return;
   }
-  let m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP|LIGHTNING|CELLS)\s+(ON|OFF)$/.exec(A);
+  let m = /^AQI\s+(51|101|151|201)$/.exec(A);
+  if (m) { ps.aqiMax = +m[1]; log(`Air quality push at AQI ${m[1]} and up`); return savePush(); }
+  m = /^TYPE\s+(WARNINGS|WATCHES|ARRIVAL|PRECIP|LIGHTNING|CELLS|FREEZE|AQI)\s+(ON|OFF)$/.exec(A);
   if (m) { ps.types[m[1].toLowerCase()] = m[2] === 'ON'; return savePush(); }
   m = /^PLACE\s+(\d+)\s+(ON|OFF)$/.exec(A);
   if (m) {
@@ -1963,7 +2118,7 @@ async function pushCommand(A, arg) {
     log(`Push server set: ${settings.pushServer}`);
     return invalidate();
   }
-  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip|lightning|cells> ON|OFF, PUSH LIGHTNING 10|20|30, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
+  log('Usage: PUSH ON|OFF|TEST, PUSH TYPE <warnings|watches|arrival|precip|lightning|cells|freeze|aqi> ON|OFF, PUSH AQI 51|101|151|201, PUSH LIGHTNING 10|20|30, PUSH PLACE <n> ON|OFF, PUSH QUIET ON|OFF|hh:mm hh:mm, PUSH SERVER <url>');
   show('sys');
 }
 
@@ -2060,6 +2215,8 @@ async function tick(force = false) {
     if (key === 'rainEst' && !clockOn) continue;
     if (key === 'news' && !(state.panel === 'news' || (clockOn && settings.news.ticker)) ) continue;
     if (key === 'remSync' && push.support() !== 'ok') continue;
+    if (key === 'ride' && !(clockOn || ['now', 'ride', 'brief', 'work'].includes(state.panel))) continue;
+    if (key === 'air' && !(clockOn || ['now', 'brief'].includes(state.panel))) continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
     if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
@@ -2305,6 +2462,18 @@ function exec(raw) {
     return setProduct(rsrc.src.product);
   }
   if (C === 'ALARM') return alarmCommand(A);
+  if (C === 'WORK') {
+    const W = wk.work();
+    if (/^LEAD\s+\d+$/.test(A)) { W.lead = Math.max(5, Math.min(180, +A.split(/\s+/)[1])); saveSettings(); workSync(true); log(`Head-out reminder ${W.lead} min before shifts`); return invalidate(); }
+    if (/^RIDE\s+(ON|OFF)$/.test(A)) { W.ride = A.endsWith('ON'); saveSettings(); workSync(true); return invalidate(); }
+    if (/^ROUTE\s+/.test(A)) { const r = wk.route(arg.replace(/^route\s+/i, '')); if (!r) return log('No such route'); W.route = r.name; saveSettings(); workSync(true); return invalidate(); }
+    if (A === 'SYNC') return workSync();
+    return show('work');
+  }
+  if (C === 'SHIFT') return shiftCommand(arg);
+  if (C === 'RIDE') return rideCommand(A);
+  if (C === 'ROUTE' || C === 'ROUTES') return arg ? routeCommand(arg, A) : show('ride');
+  if (C === 'LEAVE' || C === 'RETURN') return leaveCommand(C, arg, A);
   if (C === 'REMIND' || C === 'REMINDER') return arg ? remindCommand('remind', arg) : show('time');
   if (C === 'TIMER' && /^WARN\s+\d+$/.test(A)) {
     settings.timerWarn = Math.min(120, +A.split(/\s+/)[1]);
@@ -2493,6 +2662,7 @@ if ('serviceWorker' in navigator) {
       const q = new URL(e.data.url, location.href).searchParams;
       p = q.get('panel');
       openRemCard(q);
+      version++;
     }
     if (p && p !== 'clock' && TABS.some(t => t[0] === p)) { if (clockOn) setClock(false); show(p); }
   });
@@ -2501,7 +2671,7 @@ if ('serviceWorker' in navigator) {
 {
   const q0 = new URLSearchParams(location.search);
   const p = q0.get('panel');
-  if (q0.get('rem')) setTimeout(() => { openRemCard(q0); draw(); }, 0);
+  if (q0.get('rem')) setTimeout(() => { openRemCard(q0); invalidate(); }, 0);
   if (p && TABS.some(t => t[0] === p && p !== 'clock')) {
     state.panel = p;
     if (clockOn) { clockOn = false; save('clockOn', false); }

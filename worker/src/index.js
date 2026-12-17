@@ -23,6 +23,7 @@ import { national, briefDue, briefPush } from './brief.js';
 export { Lightning } from './lightning.js';
 export { Reminders } from './reminders.js';
 import { news } from './news.js';
+import { omRideUrl, rideHours, omAirUrl, airHours, airSummary, aqiCat } from '../../js/ride.js';
 import { CELLS_URL, parseCells, nearPasses, passText } from '../../js/cells.js';
 
 const UA = 'EET push server (github.com/oilasse/eet)';
@@ -63,6 +64,18 @@ async function getVapid(env) {
 
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 export const compass = deg => DIRS[Math.round((((deg % 360) + 360) % 360) / 22.5) % 16];
+
+function localParts(ms, tz) {
+  const o = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz || 'UTC', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+    .formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return { date: `${o.year}-${o.month}-${o.day}`, h: +o.hour % 24, mi: +o.minute };
+}
+
+async function get(url) {
+  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) throw new Error(`${r.status} ${url}`);
+  return r.json();
+}
 
 function localTime(ms, tz) {
   try {
@@ -316,6 +329,45 @@ export async function runChecks(env, now = Date.now()) {
           if (e.gone) throw e;                              // data trouble: try again next run
         }
       }
+      // freeze the evening before, drip reminder at 10 PM, air quality during the day (home place)
+      const home = (rec.places || [])[0];
+      if (home && !doPrecip) {
+        const lt = localParts(now, rec.tz);
+        if (types.freeze !== false && lt.h === 18 && rec.freezeDay !== lt.date) {
+          try {
+            const hrs = rideHours(await get(omRideUrl(home.lat, home.lon, 2)));
+            const tonight = hrs.filter(x => x.t >= now && x.t < now + 18 * 3600e3);
+            const low = Math.min(...tonight.map(x => x.tempF));
+            const below = tonight.filter(x => x.tempF <= 32).length;
+            rec.freezeDay = lt.date; changed = true;
+            if (low <= 32) {
+              const hard = low <= 28;
+              const lowAt = tonight.find(x => x.tempF === low);
+              await send({
+                title: `${hard ? 'Hard freeze' : 'Freeze'} tonight - ${home.name}`,
+                body: `Low ${Math.round(low)}F around ${localTime(lowAt.t, rec.tz)}, below 32F about ${below} hour${below === 1 ? '' : 's'}.${hard ? ' Cover plants, protect outdoor pipes, bring pets in.' : ' Cover tender plants.'}`,
+                tag: 'freeze', renotify: true,
+              });
+              if (hard) rec.dripDay = lt.date;
+            }
+          } catch (e) { if (e.gone) throw e; }
+        }
+        if (types.freeze !== false && lt.h === 22 && rec.dripDay === lt.date && rec.dripSent !== lt.date) {
+          await send({ title: 'Hard freeze tonight', body: 'Drip faucets on outside walls and open the cabinet doors under sinks.', tag: 'freeze-drip', renotify: true });
+          rec.dripSent = lt.date; changed = true;
+        }
+        if (types.aqi !== false && lt.h >= 8 && lt.h < 20 && lt.mi % 30 < 2 && rec.aqiDay !== lt.date) {
+          try {
+            const sum = airSummary(airHours(await get(omAirUrl(home.lat, home.lon))), now, now + 6 * 3600e3);
+            const max = +rec.aqiMax || 101;
+            const w = sum.worst;
+            if (w && w.aqi >= max) {
+              await send({ title: `Air quality ${aqiCat(w.aqi)} - ${home.name}`, body: `AQI ${Math.round(w.aqi)}${w.main ? ` (${w.main})` : ''}${w.t > now + 3600e3 ? ` around ${localTime(w.t, rec.tz)}` : ' now'}. Limit time outdoors if you're sensitive.`, tag: 'aqi', renotify: true });
+              rec.aqiDay = lt.date; changed = true;
+            }
+          } catch (e) { if (e.gone) throw e; }
+        }
+      }
     } catch (e) {
       if (e.gone) { await env.SUBS.delete(key); continue; }
     }
@@ -346,7 +398,7 @@ function cleanBrief(b) {
   if (!b || typeof b !== 'object') return { on: false };
   const [p] = cleanPlaces(b.place ? [b.place] : []);
   const time = /^\d{1,2}:\d{2}$/.test(String(b.time)) ? String(b.time).padStart(5, '0') : '07:55';
-  return { on: !!b.on, time, place: p || null, units: b.units === 'metric' ? 'metric' : 'us' };
+  return { on: !!b.on, time, place: p || null, units: b.units === 'metric' ? 'metric' : 'us', ride: !!b.ride };
 }
 
 export default {
@@ -398,7 +450,11 @@ export default {
             arrival: body.types?.arrival !== false, precip: body.types?.precip !== false,
             lightning: body.types?.lightning !== false,
             cells: body.types?.cells !== false,
+            freeze: body.types?.freeze !== false,
+            aqi: body.types?.aqi !== false,
           },
+          aqiMax: [51, 101, 151, 201].includes(+body.aqiMax) ? +body.aqiMax : 101,
+          freezeDay: old.freezeDay, dripDay: old.dripDay, dripSent: old.dripSent, aqiDay: old.aqiDay,
           ltgMi: LTG_MI.includes(+body.ltgMi) ? +body.ltgMi : 10,
           ltg: old.ltg || {},
           cells: old.cells || {},

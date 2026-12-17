@@ -11,6 +11,7 @@
 //   /cancel   {dev, id}                 -> {ok}
 
 import { sendPush } from './webpush.js';
+import { omRideUrl, rideHours, hourAt, tripCheck, DEFAULT_LIMITS } from '../../js/ride.js';
 
 const SUBJECT = 'https://github.com/oilasse/eet';
 const MAX_ITEMS = 60;
@@ -60,8 +61,20 @@ export function cleanItem(it, now = Date.now()) {
   if (repeat && !(at > now)) at = nextRepeat(repeat, tz, now);
   if (!(at > now - 60e3) || at > now + 400 * DAY) return null;
   const kind = it.kind === 'timer' ? 'timer' : 'remind';
+  // weather check for a trip: lead = minutes from this push to the trip
+  let check = null;
+  const c = it.check;
+  if (c && Number.isFinite(+c.lat) && Number.isFinite(+c.lon)) {
+    const lim = {};
+    for (const k of Object.keys(DEFAULT_LIMITS)) lim[k] = Number.isFinite(+c.lim?.[k]) ? +c.lim[k] : DEFAULT_LIMITS[k];
+    check = {
+      lat: +(+c.lat).toFixed(4), lon: +(+c.lon).toFixed(4), lim, lead: Math.max(0, Math.min(240, Math.round(+c.lead || 0))),
+      travel: Number.isFinite(+c.travel) && c.travel !== null ? ((+c.travel % 360) + 360) % 360 : null,
+      ride: c.ride !== false, onlyBad: !!c.onlyBad, label: String(c.label || '').slice(0, 40),
+    };
+  }
   return {
-    id, kind, text: String(it.text || '').slice(0, 140), at, repeat, tz,
+    id, kind, text: String(it.text || '').slice(0, 140), at, repeat, tz, check,
     warn: kind === 'timer' ? Math.max(0, Math.min(720, Math.round(+it.warn || 0))) : 0,
     warned: false, made: now,
   };
@@ -83,6 +96,28 @@ export function payload(it, warning) {
   if (warning) return { title: it.kind === 'timer' ? 'Timer' : 'Reminder', body: `${label}: ${left(it.warn)} left (${fmtHM(it.at, it.tz)})`, tag: `remw-${it.id}`, url: `./?panel=time` };
   if (it.kind === 'timer') return { title: 'Timer done', body: label, tag: `rem-${it.id}`, renotify: true, sticky: true, url: `./?${q}` };
   return { title: 'Reminder', body: label, tag: `rem-${it.id}`, renotify: true, sticky: true, url: `./?${q}` };
+}
+
+// Weather for a trip item: {bad, line, wear} or null when the forecast can't be had.
+export async function tripWeather(it) {
+  const c = it.check;
+  const r = await fetch(omRideUrl(c.lat, c.lon, 2), { headers: { 'User-Agent': 'EET push server (github.com/oilasse/eet)' } });
+  if (!r.ok) return null;
+  const h = hourAt(rideHours(await r.json()), it.at + c.lead * 60e3);
+  return h ? tripCheck(h, c.lim, c.travel, c.ride) : null;
+}
+
+// The push for a trip item, or null to stay quiet (a leave check with nothing wrong).
+export function tripPayload(it, w) {
+  const c = it.check;
+  const when = fmtHM(it.at + c.lead * 60e3, it.tz);
+  const q = new URLSearchParams({ panel: 'time' });
+  if (c.onlyBad) {
+    if (!w || !w.bad) return null;
+    return { title: `Leaving ${when}${c.label ? ` - ${c.label}` : ''}`, body: `${w.line}. ${w.wear || ''}`.trim(), tag: `rem-${it.id}`, renotify: true, url: `./?${q}` };
+  }
+  const label = it.text || 'Reminder';
+  return { title: label, body: w ? `${w.line}. ${w.wear || ''}`.trim() : when, tag: `rem-${it.id}`, renotify: true, url: `./?${q}` };
 }
 
 export class Reminders {
@@ -144,7 +179,13 @@ export class Reminders {
       if (sub && now - dueAt(it) < 6 * 3600e3) {
         vapid = vapid || await this.env.SUBS.get('vapid', 'json');
         try {
-          const status = vapid ? await sendPush(sub, payload(it, warning), vapid, SUBJECT, { urgency: 'high' }) : 0;
+          let msg = payload(it, warning);
+          if (it.check && !warning) {
+            let w = null;
+            try { w = await tripWeather(it); } catch { /* send without the weather */ }
+            msg = tripPayload(it, w);
+          }
+          const status = vapid && msg ? await sendPush(sub, msg, vapid, SUBJECT, { urgency: 'high' }) : 0;
           if (status === 404 || status === 410) {
             // the device unsubscribed: drop everything of its
             const mine = [...all.keys()].filter(k => k.startsWith(`i:${dev}:`));

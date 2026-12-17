@@ -1,18 +1,20 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171338';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171338';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171338';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171338';
-import { settings } from './store.js?v=202612171338';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171338';
-import { outlookText } from './nowcast.js?v=202612171338';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171338';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171338';
-import * as push from './push.js?v=202612171338';
-import * as tk from './timekeep.js?v=202612171338';
-export { modelsPanel } from './models.js?v=202612171338';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171410';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171410';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171410';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171410';
+import { settings } from './store.js?v=202612171410';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171410';
+import { outlookText } from './nowcast.js?v=202612171410';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171410';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171410';
+import * as push from './push.js?v=202612171410';
+import * as tk from './timekeep.js?v=202612171410';
+import * as wk from './work.js?v=202612171410';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612171410';
+export { modelsPanel } from './models.js?v=202612171410';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -118,6 +120,7 @@ export function now(state, w) {
   if (cl_) lines.push(...wrap(cl_, w, 'inv'));
   const lt = ltgText(state.ltg);
   if (lt) lines.push(...wrap(lt, w, state.ltg.nearest ? (state.ltg.nearest.mi <= 10 ? 'inv' : 'hi') : 'mid'));
+  for (const x of extraLines(state)) lines.push(...wrap(x.t, w, x.c));
   lines.push(blank());
   const LW = 13;
   const facts = [
@@ -649,6 +652,7 @@ export function brief(state, w) {
     });
     lines.push(blank());
     lines.push(...wrap(text, w, 'hi'));
+    for (const x of [wearLine(state), airLine(state)].filter(Boolean)) lines.push(...wrap(x.t, w, 'mid'));
   }
 
   // local
@@ -847,7 +851,8 @@ export function sys(state, w) {
     lines.push(blank());
     const tt = (k, label) => btn(`${label} ${ps.types[k] !== false ? 'ON' : 'OFF'}`, `cmd:PUSH TYPE ${k} ${ps.types[k] !== false ? 'OFF' : 'ON'}`, ps.types[k] !== false);
     lines.push(...wrap('Alert types', w, 'dim'));
-    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON'), tt('lightning', 'LIGHTNING'), tt('cells', 'STRONG CELLS')], w));
+    lines.push(...flow([tt('warnings', 'WARNINGS'), tt('watches', 'WATCHES'), tt('arrival', 'STORM ARRIVAL'), tt('precip', 'RAIN/SNOW SOON'), tt('lightning', 'LIGHTNING'), tt('cells', 'STRONG CELLS'), tt('freeze', 'FREEZE'), tt('aqi', 'AIR QUALITY')], w));
+    lines.push(...flow([seg('Air quality push at AQI', 'dim'), ...[51, 101, 151, 201].map(n => btn(String(n), `cmd:PUSH AQI ${n}`, (ps.aqiMax || 101) === n))], w));
     lines.push(...flow([seg('Lightning within', 'dim'), ...[10, 20, 30].map(mi => btn(`${mi} MI`, `cmd:PUSH LIGHTNING ${mi}`, ps.ltgMi === mi))], w));
     lines.push(...wrap('Places', w, 'dim'));
     lines.push(...wrap(state.home ? `H  ${state.home.name} (always)` : `Current location (no home set): ${state.loc ? state.loc.name : 'none'}`, w));
@@ -912,6 +917,132 @@ export function sys(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- shared lines: work, ride, wear, air
+const hmShort = ms => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(':00', '').replace(/\s/g, ' ');
+export function workLine(now = Date.now()) {
+  const cur = wk.current(now);
+  if (cur) return { t: `OFF WORK ${tk.remaining(cur.end, now)} (${hmShort(cur.end)})`, c: 'hi' };
+  const n = wk.next(now);
+  if (n && n.start - now < 16 * 3600e3) return { t: `WORK ${hmShort(n.start)}-${hmShort(n.end)}${new Date(n.start).getDate() !== new Date(now).getDate() ? ' tomorrow' : ''}`, c: 'mid' };
+  return null;
+}
+export function rideLine(state, now = Date.now()) {
+  const hrs = state.ride?.hours;
+  if (!hrs) return null;
+  const lim = wk.rideCfg().limits;
+  const end = new Date(now); end.setHours(21, 0, 0, 0);
+  if (end - now < 2 * 3600e3) return null;
+  const b = bestWindow(hrs, lim, now, end.getTime());
+  return b ? { t: `RIDE best ${hmShort(b.start)}-${hmShort(b.end)} (${b.score}/10)`, c: 'mid' } : { t: 'RIDE no good window left today', c: 'mid' };
+}
+export function wearLine(state, now = Date.now()) {
+  const h = state.ride?.hours && hourAt(state.ride.hours, now + 1800e3);
+  const ridesToday = wk.work().ride && (wk.current(now) || (wk.next(now) && wk.next(now).start - now < 12 * 3600e3) || wk.leaves().length);
+  const t = wear(h, !!ridesToday);
+  return t ? { t: `WEAR ${t}`, c: 'mid' } : null;
+}
+export function airLine(state, now = Date.now()) {
+  if (!state.air) return null;
+  const end = new Date(now); end.setHours(23, 59, 0, 0);
+  const s = airSummary(state.air.hours, now, end.getTime());
+  const parts = [];
+  if (s.cur?.aqi != null) parts.push(`AIR ${Math.round(s.cur.aqi)} ${aqiCat(s.cur.aqi)}${s.cur.aqi > 50 && s.cur.main ? ` (${s.cur.main})` : ''}`);
+  if (s.uv?.uv != null && s.uv.uv >= 1) parts.push(`UV peak ${Math.round(s.uv.uv)} ${uvWord(s.uv.uv)} ${hmShort(s.uv.t)}`);
+  return parts.length ? { t: parts.join('  '), c: s.cur?.aqi > 100 ? 'hi' : 'mid' } : null;
+}
+export function extraLines(state) {
+  return [workLine(), wearLine(state), rideLine(state), airLine(state)].filter(Boolean);
+}
+
+// ---------------------------------------------------------------- RIDE
+export function ridePanel(state, w) {
+  if (!state.loc) return needLoc(w);
+  const lines = [...head('Report EET-RIDE:', 'Ride Window')];
+  const cfg = wk.rideCfg(), lim = cfg.limits;
+  if (!state.ride) return out([...lines, ...pending(state, 'ride', 'Ride forecast', w)]);
+  const rl = rideLine(state);
+  if (rl) lines.push(...wrap(rl.t, w, 'hi'));
+  const wl = wearLine(state);
+  if (wl) lines.push(...wrap(wl.t, w, 'mid'));
+  const r = wk.route(wk.work().route) || cfg.routes[0];
+  const now = Date.now();
+  if (r && r.a && r.b) {
+    const h = hourAt(state.ride.hours, now);
+    if (h) lines.push(...wrap(`${r.name.toUpperCase()}: out ${windWord(h.wind, h.dir, wk.routeBearing(r))}, back ${windWord(h.wind, h.dir, wk.routeBearing(r, true))}`, w, 'mid'));
+  }
+  lines.push(blank());
+  const bw = Math.max(5, Math.min(10, w - 34));
+  let day = '';
+  for (const h of state.ride.hours) {
+    if (h.t + 3600e3 < now) continue;
+    const d = new Date(h.t);
+    const dn = d.toLocaleDateString([], { weekday: 'long' }).toUpperCase();
+    if (dn !== day) { day = dn; lines.push(L(seg(dn, 'mid'))); }
+    const sc = scoreHour(h, lim);
+    const n = Math.round((sc / 10) * bw);
+    const hh = d.toLocaleTimeString([], { hour: 'numeric' }).replace(/\s/g, '').padStart(4);
+    const why = h.code >= 95 ? 'storms' : h.pop > lim.maxPop ? `rain ${h.pop}%` : h.wind > lim.maxWind ? 'wind' : h.tempF < lim.minF ? 'cold' : h.feelsF > lim.maxF ? 'heat' : !h.isDay ? 'dark' : '';
+    lines.push([seg(`${hh} `, 'dim'), seg('#'.repeat(n), sc >= 7 ? 'hi' : sc >= 4 ? '' : 'mid'), seg('-'.repeat(bw - n), 'dim'), seg(` ${String(sc).padStart(2)}  ${String(Math.round(h.tempF)).padStart(3)}F ${String(Math.round(h.wind)).padStart(2)}mph ${String(h.pop).padStart(3)}%`, 'mid'), seg(why ? ` ${why}` : '', 'dim')]);
+  }
+  lines.push(blank());
+  lines.push(L(seg('Your limits', 'mid')));
+  const lb = (label, key, step, unit) => flow([seg(`${label.padEnd(11)}${String(lim[key]).padStart(3)}${unit}`, 'hi'), btn('-', `cmd:RIDE LIMIT ${key} ${lim[key] - step}`), btn('+', `cmd:RIDE LIMIT ${key} ${lim[key] + step}`)], w);
+  lines.push(...lb('Max wind', 'maxWind', 2, ' mph'), ...lb('Min temp', 'minF', 5, 'F'), ...lb('Max heat', 'maxF', 2, 'F'), ...lb('Max rain', 'maxPop', 10, '%'));
+  lines.push(blank());
+  lines.push(L(seg('Routes', 'mid')));
+  if (!cfg.routes.length) lines.push(...wrap('None. Go to the start (LOC), ROUTE SAVE work; then go to the end, ROUTE END work.', w, 'dim'));
+  for (const rt of cfg.routes) lines.push(...flow([seg(rt.name.toUpperCase(), 'hi'), seg(`${rt.a?.name || '?'} to ${rt.b?.name || '(no end yet: ROUTE END ' + rt.name + ')'}`, 'dim'), btn('X', `cmd:ROUTE REMOVE ${rt.name}`)], w));
+  lines.push(blank());
+  lines.push(L(seg('Leave checks', 'mid')));
+  const ls = wk.leaves();
+  if (!ls.length) lines.push(...wrap('None. LEAVE WEEKDAYS 7:40 AM class, RETURN WEEKDAYS 4 PM class (with a route of that name for wind).', w, 'dim'));
+  ls.forEach((l, i) => lines.push(...flow([seg(`${l.back ? 'RETURN' : 'LEAVE'} ${l.days === 'daily' ? 'daily' : l.days === 'weekdays' ? 'weekdays' : wk.DAYS[+l.days.slice(2)].toLowerCase()} ${wk.fmtHM(l.hm)}`, 'hi'), seg(l.label || '', 'dim'), btn('X', `cmd:LEAVE REMOVE ${i + 1}`)], w)));
+  lines.push(...wrap('Leave checks push 30 minutes before only when something breaks your limits (rain, wind, cold, heat, storms).', w, 'dim'));
+  return out(lines);
+}
+
+// ---------------------------------------------------------------- WORK
+export function workPanel(state, w) {
+  const lines = [...head('Form EET-WORK:', 'Work Schedule')];
+  const W = wk.work();
+  const wl = workLine();
+  if (wl) lines.push(...wrap(wl.t, w, 'hi'));
+  const sel = state.workSel;
+  const today = wk.dateKey(new Date());
+  for (const off of [0, 7]) {
+    const ws = wk.weekStart(); ws.setDate(ws.getDate() + off);
+    let total = 0;
+    const rowsW = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(ws); d.setDate(d.getDate() + i);
+      const k = wk.dateKey(d), sh = W.shifts[k];
+      if (sh) total += wk.hours(sh);
+      const label = `${wk.DAYS[d.getDay()]} ${d.getMonth() + 1}/${d.getDate()}`.padEnd(10);
+      const short = t => wk.fmtHM(t).replace(':00', '');
+      const txt = sh ? `${short(sh.s)}-${short(sh.e)}` : 'off';
+      rowsW.push(...flow([seg(label + txt, sh ? (k < today ? 'mid' : 'hi') : 'dim', `workday:${k}`), ...(sh ? [seg(`${wk.hours(sh).toFixed(1)}h`, 'dim', `workday:${k}`)] : []), btn(sel === k ? 'EDITING' : 'EDIT', `workday:${k}`, sel === k)], w));
+      if (sel === k) {
+        const cur = sh || W.last || { s: '09:00', e: '17:00' };
+        rowsW.push(...flow([seg('  Start', 'dim'), btn('-15', `workadj:${k}:s:-15`), seg(wk.fmtHM(cur.s), 'hi'), btn('+15', `workadj:${k}:s:15`)], w));
+        rowsW.push(...flow([seg('  End  ', 'dim'), btn('-15', `workadj:${k}:e:-15`), seg(wk.fmtHM(cur.e), 'hi'), btn('+15', `workadj:${k}:e:15`)], w));
+        rowsW.push(...flow([seg('  '), btn(sh ? 'SAVED' : 'SET SHIFT', `workset:${k}`, !!sh), btn('OFF', `workoff:${k}`, !sh), btn('DONE', 'workdone')], w));
+      }
+    }
+    lines.push(L(seg(`${off ? 'Next week' : 'This week'} (${ws.getMonth() + 1}/${ws.getDate()})`, 'mid'), seg(`   total ${total.toFixed(1)} h`, 'dim')));
+    lines.push(...rowsW);
+    lines.push(blank());
+  }
+  lines.push(...flow([seg('Head-out reminder', 'dim'), ...[15, 30, 45, 60].map(n => btn(`${n} MIN`, `cmd:WORK LEAD ${n}`, W.lead === n))], w));
+  lines.push(...flow([seg('Ride to work', 'dim'), btn('ON', 'cmd:WORK RIDE ON', W.ride), btn('OFF', 'cmd:WORK RIDE OFF', !W.ride)], w));
+  const rts = wk.rideCfg().routes;
+  lines.push(...flow([seg('Route', 'dim'), ...rts.map(r => btn(r.name.toUpperCase(), `cmd:WORK ROUTE ${r.name}`, W.route === r.name)), ...(rts.length ? [] : [seg('none saved (see RIDE)', 'dim')])], w));
+  lines.push(...wrap(push.support() === 'ok'
+    ? 'For each shift the push server sends: head out (with the ride weather), clock in at the start, and clock out at the end (with the ride-home weather). The clock counts down to clock-out. Also: SHIFT MON 9-5, SHIFT TUE OFF, SHIFT NEXT FRI 2-10 PM.'
+    : 'Push is off on this device, so shift reminders are not sent; the clock still counts down to clock-out. Also: SHIFT MON 9-5, SHIFT TUE OFF.', w, 'dim'));
+  if (state.workStatus) lines.push(...wrap(state.workStatus, w, 'dim'));
+  return out(lines);
+}
+
 // ---------------------------------------------------------------- TIME
 const whenText = ms => {
   const d = new Date(ms), now = new Date();
@@ -935,7 +1066,9 @@ export function time(state, w) {
   }
   const now = Date.now();
   const timers = tk.items.filter(x => x.kind === 'timer' && x.at > now);
-  const rems = tk.items.filter(x => x.kind === 'remind');
+  const rems = tk.items.filter(x => x.kind === 'remind' && !/^(wk|lv)/.test(x.id));
+  const wl = workLine();
+  if (wl) { lines.push(...wrap(wl.t, w, wl.c)); lines.push(blank()); }
   lines.push(L(seg('Timers', 'mid')));
   if (!timers.length) lines.push(L(seg('None running. TIMER 25 MIN, TIMER 8 PM clock out', 'dim')));
   for (const t of timers) {
@@ -1042,6 +1175,10 @@ export function help(state, w) {
     ['TIMER 25 MIN|8 PM <label> [WARN 10]', 'Timer, with a warning before it ends'],
     ['COUNTDOWN 1/8 <text>', 'Days until a date (clock ticker too)'],
     ['TIME', 'Reminders, timers and countdowns'],
+    ['WORK', 'Work schedule; SHIFT MON 9-5, SHIFT TUE OFF'],
+    ['RIDE', 'Ride window, limits, routes'],
+    ['ROUTE SAVE|END|REMOVE <name>', 'Route ends from the current location'],
+    ['LEAVE|RETURN WEEKDAYS 7:40 AM <route>', 'Trip check, pushes only if bad'],
     ['NEWS', 'Headlines; FEED ADD <url>, FEEDS'],
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
     ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],

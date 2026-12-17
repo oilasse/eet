@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612171338';
+import { sleep } from './util.js?v=202612171410';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -19,6 +19,15 @@ export class HttpError extends Error {
     this.status = status;
     this.url = url;
   }
+}
+
+export async function getRide(lat, lon) {
+  const { omRideUrl, rideHours } = await import('./ride.js?v=202612171410');
+  return { hours: rideHours(await getJSON(omRideUrl(lat, lon, 2))) };
+}
+export async function getAir(lat, lon) {
+  const { omAirUrl, airHours } = await import('./ride.js?v=202612171410');
+  return { hours: airHours(await getJSON(omAirUrl(lat, lon))) };
 }
 
 async function getJSON(url, { retries = 1 } = {}) {
