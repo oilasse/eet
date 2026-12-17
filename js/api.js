@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612162048';
+import { sleep } from './util.js?v=202612171338';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';

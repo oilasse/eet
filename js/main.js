@@ -1,24 +1,25 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612162048';
-import { load, save, settings, saveSettings } from './store.js?v=202612162048';
-import * as api from './api.js?v=202612162048';
-import * as P from './panels.js?v=202612162048';
-import * as audio from './audio.js?v=202612162048';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612162048';
-import { Grid, Screen } from './grid.js?v=202612162048';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612162048';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612162048';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612162048';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612162048';
-import * as rsrc from './radarsrc.js?v=202612162048';
-import * as std from './radar.js?v=202612162048';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612162048';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612162048';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612162048';
-import * as ambient from './ambient.js?v=202612162048';
-import * as wake from './wake.js?v=202612162048';
-import { shutter } from './shutter.js?v=202612162048';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612162048';
-import * as push from './push.js?v=202612162048';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171338';
+import { load, save, settings, saveSettings } from './store.js?v=202612171338';
+import * as api from './api.js?v=202612171338';
+import * as P from './panels.js?v=202612171338';
+import * as audio from './audio.js?v=202612171338';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171338';
+import { Grid, Screen } from './grid.js?v=202612171338';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171338';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171338';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171338';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171338';
+import * as rsrc from './radarsrc.js?v=202612171338';
+import * as std from './radar.js?v=202612171338';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171338';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171338';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171338';
+import * as ambient from './ambient.js?v=202612171338';
+import * as tk from './timekeep.js?v=202612171338';
+import * as wake from './wake.js?v=202612171338';
+import { shutter } from './shutter.js?v=202612171338';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171338';
+import * as push from './push.js?v=202612171338';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -51,9 +52,9 @@ let flash = false;
 
 const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
-  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
+  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -235,7 +236,7 @@ let panelCache = { key: null, out: null };
 function panelOut(w) {
   const key = `${state.panel}|${w}|${version}|${settings.units}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help }[state.panel] || P.now;
+    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -246,6 +247,13 @@ function compose() {
   applyDim();
   if (takeoverAlerts.length) {
     drawTakeover(G);
+    screen.draw(G);
+    cmdEl.style.display = 'none';
+    mapEl.hidden = true;
+    return;
+  }
+  if (timerRing && !takeoverAlerts.length) {
+    drawTimerRing(G);
     screen.draw(G);
     cmdEl.style.display = 'none';
     mapEl.hidden = true;
@@ -891,6 +899,7 @@ function drawClock(G) {
   const info = [];
   const p = state.obs?.p;
   if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
+  for (const tl of timerLines()) info.push([seg(tl, 'hi')]);
   const tml = tomorrowLine();
   if (tml) info.push([seg(tml, 'mid')]);
   const nh = nextHoursLine();
@@ -904,7 +913,7 @@ function drawClock(G) {
   const cline = cellLine(state);
   if (cline) info.push([seg(cline, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
-  const tick_ = tickerText();
+  const tick_ = tickerText() || (tickerExtras().length ? ' ' : '');
   const bottom = tick_ ? 3 : 1;
   const usable = rows - bottom - 1;                        // rows 1..usable
   const wide = cols >= 90 || (cols >= 70 && cols > rows * 2.6);
@@ -1001,7 +1010,7 @@ function drawClock(G) {
   // brief ticker along the bottom; slower at night
   if (tick_) {
     const tw2 = cols - 4;
-    const text = `${tick_}     ***     `;
+    const text = [tick_, ...tickerExtras()].map(t => `${t}     ***     `).join('');
     const step = night ? 600 : 220;
     const off = Math.floor(Date.now() / step) % text.length;
     const shown = (text + text).slice(off, off + tw2).padEnd(tw2);
@@ -1225,6 +1234,115 @@ async function alarmCommand(A) {
   invalidate();
 }
 
+// ------------------------------------------------------------------ reminders and timers
+// Timers ring in the app with the alarm tone (the push server also notifies, for when EET
+// is closed). The warning before a timer ends is a log line and a soft chime in the app.
+let timerRing = null;
+function timeTick() {
+  const now = Date.now();
+  for (const t of tk.items) {
+    if (t.kind !== 'timer') continue;
+    if (t.warn && !tk.rung[`${t.id}w`] && now >= t.at - t.warn * 60e3 && now < t.at && t.at - t.warn * 60e3 > (t.made || 0)) {
+      tk.markRung(`${t.id}w`);
+      log(`${t.text || 'Timer'}: ${t.warn} min left`);
+      try { wake.chime(audio.context()); } catch { /* audio not ready */ }
+    }
+    if (!tk.rung[t.id] && now >= t.at && now - t.at < 10 * 60e3) {
+      tk.markRung(t.id);
+      timerRing = t;
+      log(`Timer done${t.text ? `: ${t.text}` : ''}`);
+      if (!takeoverAlerts.length) wake.ringTone(audio.context(), settings.alarm.tone, 120e3);
+      draw();
+    }
+  }
+  if (timerRing && !wake.toneRunning() && now - timerRing.at > 120e3) stopTimerRing();
+  if (Math.floor(now / 1000) % 30 === 0) tk.prune(now);
+}
+function stopTimerRing() {
+  wake.stopTone();
+  timerRing = null;
+  tk.prune();
+  draw();
+}
+function drawTimerRing(G) {
+  const label = (timerRing.text || 'TIMER').toUpperCase();
+  const big = bigText('TIME');
+  let r = Math.max(1, Math.floor((rows - big.length - 8) / 2));
+  if (big[0].length <= cols - 4) big.forEach(row => { G.put(r++, Math.floor((cols - row.length) / 2), row, flash ? 'hi' : ''); });
+  r++;
+  const ctr = (t, c) => { G.put(r++, Math.max(1, Math.floor((cols - t.length) / 2)), t.slice(0, cols - 2), c); };
+  ctr(`TIMER DONE: ${label}`, 'hi');
+  ctr(new Date(timerRing.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), 'mid');
+  r += 2;
+  const b = '[ STOP ]';
+  G.put(r, Math.floor((cols - b.length) / 2), b, 'inv', 'timerstop');
+}
+async function snoozeCard() {
+  const c = state.remCard;
+  if (!c) return;
+  try {
+    await tk.add('remind', { text: c.text || 'Reminder', at: Date.now() + 10 * 60e3 });
+    log(`Snoozed: ${c.text || 'reminder'} at ${fmtAt(Date.now() + 10 * 60e3)}`);
+  } catch (e) { log(`Snooze failed: ${e.message}`); }
+  state.remCard = null;
+  draw();
+}
+function openRemCard(q) {
+  if (!q.get('rem')) return;
+  state.remCard = { id: q.get('rem'), text: q.get('rt') || '', kind: q.get('rk') || 'remind' };
+  if (state.remCard.kind === 'timer') { const t = tk.items.find(x => x.id === state.remCard.id); if (t) tk.markRung(t.id); }
+  wake.stopTone();
+  timerRing = null;
+}
+const timerLines = () => tk.items.filter(t => t.kind === 'timer' && t.at > Date.now()).slice(0, 2)
+  .map(t => `${(t.text || 'TIMER').toUpperCase()} ${tk.remaining(t.at)}`);
+setInterval(timeTick, 1000);
+
+async function remindCommand(kind, arg) {
+  const p = tk.parse(kind, arg);
+  if (p.error) return log(p.error);
+  try {
+    const it = await tk.add(kind, p);
+    const when = new Date(it.at).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+    if (kind === 'timer') log(`Timer${it.text ? ` "${it.text}"` : ''}: ${tk.remaining(it.at)}, ends ${when}${it.warn ? `, warning ${it.warn} min before` : ''}${it.local ? '. Push is off, so it only rings while EET is open' : ''}`);
+    else log(`Reminder ${it.repeat ? `${it.repeat.type === 'weekly' ? `every ${tk.DOWS[it.repeat.dow].toLowerCase()}` : it.repeat.type} at ${fmtClock(it.repeat.hm)}, next ${when}` : when}: ${it.text}`);
+  } catch (e) { log(`Could not set: ${e.message}`); }
+  invalidate();
+}
+
+function feedCommand(arg, A) {
+  const f = settings.news.feeds;
+  const m = /^(ADD)\s+(\S+)(?:\s+(.+))?$/i.exec(arg);
+  if (m) {
+    const url = m[2];
+    if (!/^https:\/\/\S+$/.test(url)) return log('Feeds must be https:// addresses');
+    if (f.some(x => x.url === url)) return log('Already added');
+    let name = m[3] || '';
+    if (!name) try { name = new URL(url).hostname.replace(/^(www|feeds?|rss)\./, ''); } catch { name = 'Feed'; }
+    f.push({ name: name.slice(0, 20), url, on: true });
+    log(`Feed added: ${name}`);
+  } else if (/^(REMOVE|DEL|DELETE)\s+\d+$/.test(A)) {
+    const i = +A.split(/\s+/)[1] - 1;
+    if (!f[i]) return log('No such feed. FEEDS lists them.');
+    log(`Feed removed: ${f[i].name}`);
+    f.splice(i, 1);
+  } else if (/^(TOGGLE|ON|OFF)\s+\d+$/.test(A)) {
+    const [w, n] = A.split(/\s+/);
+    const x = f[+n - 1];
+    if (!x) return log('No such feed. FEEDS lists them.');
+    x.on = w === 'TOGGLE' ? !x.on : w === 'ON';
+    log(`${x.name} ${x.on ? 'on' : 'off'}`);
+  } else if (!A || A === 'LIST') {
+    f.forEach((x, i) => log(`${i + 1}. ${x.on ? 'ON ' : 'OFF'} ${x.name}  ${x.url}`));
+    return;
+  } else return log('Usage: FEED ADD <url> [name], FEED REMOVE <n>, FEED ON|OFF <n>, FEEDS');
+  saveSettings();
+  state.news = null;
+  state.updated.news = 0;
+  tick();
+  invalidate();
+}
+
 // Night ambience: runs in clock mode between sunset and sunrise when turned on.
 function ambientCond() {
   const p = state.obs?.p;
@@ -1284,10 +1402,24 @@ function tickerText() {
   }
   return afternoonLine({ periods: state.fc.periods, hourly: state.hourly?.periods, alerts, spc1, fmtTime: fmt, temp, unit });
 }
+// what scrolls after the brief: countdowns within a year, then the three newest headlines
+function tickerExtras() {
+  const parts = [];
+  for (const c of [...settings.countdowns].sort((a, b) => a.date.localeCompare(b.date))) {
+    const n = tk.daysUntil(c.date);
+    if (n >= 0 && n <= 366) parts.push(tk.countdownText(c));
+  }
+  if (settings.news.ticker && state.news) {
+    for (const it of P.newsItems(state).filter(x => x.ts && Date.now() - x.ts < 12 * 3600e3).slice(0, 3)) parts.push(`${it.src}: ${ascii(it.title)}`);
+  }
+  return parts;
+}
 
 // ------------------------------------------------------------------ navigation
 function show(panel) {
   state.panel = panel;
+  if (panel === 'time') tk.sync().then(ok => { if (ok) draw(); }).catch(() => {});
+  if (panel === 'news') tick();
   if (panel === 'radar') { centerRadarOnce(); tick(); }
   if (panel === 'meteo' || panel === 'models' || panel === 'brief') tick();
   draw();
@@ -1365,6 +1497,10 @@ function act(a) {
   if (kind === 'clockexit') return setClock(false);
   if (kind === 'alarmsnooze') return snoozeAlarm();
   if (kind === 'alarmdismiss') return dismissAlarm();
+  if (kind === 'remcancel') { tk.cancel(arg).then(() => { log('Cancelled'); draw(); }); return; }
+  if (kind === 'remsnooze') return snoozeCard();
+  if (kind === 'remdone') { state.remCard = null; return draw(); }
+  if (kind === 'timerstop') return stopTimerRing();
   if (kind === 'amb') { exitUntil = Date.now() + 5000; return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`); }
   if (kind === 'cell') {
     state.cellSel = state.cellSel === arg ? null : arg;
@@ -1575,6 +1711,11 @@ const jobs = {
   },
   async radar() { radar.refresh(); miniRadar.refresh(); std.refreshRadar(); },
   async grid() { state.grid = await api.getGrid(state.meta.gridUrl); },
+  async news() {
+    const urls = settings.news.feeds.filter(f => f.on).map(f => f.url);
+    state.news = urls.length ? await push.news(urls) : { feeds: [] };
+  },
+  async remSync() { await tk.sync(); },
   async rainEst() { state.rainEst = await api.getRainEstimate(state.loc.lat, state.loc.lon); },
   async hist() {
     if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
@@ -1917,6 +2058,8 @@ async function tick(force = false) {
     if (key === 'grid' && state.panel !== 'meteo') continue;
     if (key === 'hist' && state.panel !== 'meteo' && !clockOn) continue;
     if (key === 'rainEst' && !clockOn) continue;
+    if (key === 'news' && !(state.panel === 'news' || (clockOn && settings.news.ticker)) ) continue;
+    if (key === 'remSync' && push.support() !== 'ok') continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
     if (key === 'mens' && !(state.panel === 'models' && state.models.view === 'ensemble')) continue;
     if (key === 'msnd' && !(state.panel === 'models' && state.models.view === 'sounding')) continue;
@@ -2162,6 +2305,39 @@ function exec(raw) {
     return setProduct(rsrc.src.product);
   }
   if (C === 'ALARM') return alarmCommand(A);
+  if (C === 'REMIND' || C === 'REMINDER') return arg ? remindCommand('remind', arg) : show('time');
+  if (C === 'TIMER' && /^WARN\s+\d+$/.test(A)) {
+    settings.timerWarn = Math.min(120, +A.split(/\s+/)[1]);
+    saveSettings();
+    log(settings.timerWarn ? `New timers warn ${settings.timerWarn} min before they end (WARN n on one timer overrides)` : 'Timer warnings off');
+    return invalidate();
+  }
+  if (C === 'TIMER') return arg ? remindCommand('timer', arg) : show('time');
+  if (C === 'TIMERS' || C === 'REMINDERS' || C === 'TIME') { if (C !== 'TIME' || !arg) { tk.sync().then(() => draw()).catch(() => {}); return show('time'); } }
+  if (C === 'COUNTDOWN' || C === 'COUNTDOWNS') {
+    if (!arg) return show('time');
+    const rm = /^(REMOVE|DEL|DELETE)\s+(\d+)$/.exec(A);
+    if (rm) {
+      const c = settings.countdowns[+rm[2] - 1];
+      if (!c) return log('No such countdown');
+      settings.countdowns.splice(+rm[2] - 1, 1);
+      saveSettings();
+      log(`Countdown removed: ${c.text}`);
+      return invalidate();
+    }
+    const c = tk.parseCountdown(arg);
+    if (c.error) return log(c.error);
+    settings.countdowns.push(c);
+    saveSettings();
+    log(tk.countdownText(c));
+    return invalidate();
+  }
+  if (C === 'NEWS' || C === 'HEADLINES') {
+    if (/^TICKER\s+(ON|OFF)$/.test(A)) { settings.news.ticker = A.endsWith('ON'); saveSettings(); log(`Headlines on the clock ticker ${settings.news.ticker ? 'on' : 'off'}`); return invalidate(); }
+    if (A === 'REFRESH') { state.updated.news = 0; tick(); }
+    return show('news');
+  }
+  if (C === 'FEED' || C === 'FEEDS') return feedCommand(C === 'FEEDS' ? '' : arg, C === 'FEEDS' ? '' : A);
   if (C === 'CHIME') {
     if (A === 'ON' || A === 'OFF' || !A) settings.chime.on = A ? A === 'ON' : !settings.chime.on;
     else if (A === 'TEST') { audio.unlock(); wake.chime(audio.context()); return log('Chime'); }
@@ -2312,13 +2488,20 @@ if ('serviceWorker' in navigator) {
   }).catch(() => {});
   // tapping a notification (e.g. the morning brief) while EET is already open
   navigator.serviceWorker.addEventListener('message', e => {
-    const p = e.data?.type === 'panel' && e.data.panel;
+    let p = e.data?.type === 'panel' && e.data.panel;
+    if (e.data?.type === 'open') {
+      const q = new URL(e.data.url, location.href).searchParams;
+      p = q.get('panel');
+      openRemCard(q);
+    }
     if (p && p !== 'clock' && TABS.some(t => t[0] === p)) { if (clockOn) setClock(false); show(p); }
   });
 }
 // opened from a notification: ./?panel=brief
 {
-  const p = new URLSearchParams(location.search).get('panel');
+  const q0 = new URLSearchParams(location.search);
+  const p = q0.get('panel');
+  if (q0.get('rem')) setTimeout(() => { openRemCard(q0); draw(); }, 0);
   if (p && TABS.some(t => t[0] === p && p !== 'clock')) {
     state.panel = p;
     if (clockOn) { clockOn = false; save('clockOn', false); }

@@ -1,10 +1,10 @@
 // MODELS tab: deterministic model comparison, ensemble spread and an ASCII sounding
 // with surface-parcel thermodynamics computed in the browser.
 
-import { seg, L, blank, wrap, kv, btn, flow, table } from './text.js?v=202612162048';
-import { localHour, dayName, fmtDayTime, dir16 } from './util.js?v=202612162048';
-import { settings } from './store.js?v=202612162048';
-import { SND_LEVELS } from './api.js?v=202612162048';
+import { seg, L, blank, wrap, kv, btn, flow, table } from './text.js?v=202612171338';
+import { localHour, dayName, fmtDayTime, dir16 } from './util.js?v=202612171338';
+import { settings } from './store.js?v=202612171338';
+import { SND_LEVELS } from './api.js?v=202612171338';
 
 const metric = () => settings.units === 'metric';
 const toT = c => (c == null ? null : metric() ? c : c * 9 / 5 + 32);

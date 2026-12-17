@@ -35,6 +35,16 @@ if (![10, 20, 30].includes(settings.push.ltgMi)) settings.push.ltgMi = 10;
 if (!['off', 'vis', 'ir', 'wv'].includes(settings.sat)) settings.sat = 'off';
 if (!['MOSAIC', 'N0B', 'N0S'].includes(settings.radarProduct)) settings.radarProduct = 'MOSAIC';
 settings.alarm = Object.assign({ on: false, time: '06:30', days: [true, true, true, true, true, true, true], tone: 'BEEPER', shift: true }, settings.alarm || {});
+export const FEED_PRESETS = [
+  { name: 'AP', url: 'https://flipboard.com/@associatedpress/top-stories-u7govdf1z.rss', on: true },
+  { name: 'NPR', url: 'https://feeds.npr.org/1001/rss.xml', on: true },
+  { name: 'Ars Technica', url: 'https://feeds.arstechnica.com/arstechnica/index', on: false },
+  { name: 'The Verge', url: 'https://www.theverge.com/rss/index.xml', on: false },
+  { name: 'Hacker News', url: 'https://hnrss.org/frontpage', on: false },
+];
+settings.news = Object.assign({ feeds: FEED_PRESETS.map(f => ({ ...f })), ticker: true }, settings.news || {});
+if (settings.timerWarn == null) settings.timerWarn = 15;
+if (!Array.isArray(settings.countdowns)) settings.countdowns = [];
 settings.chime = Object.assign({ on: false }, settings.chime || {});
 settings.ambient = Object.assign({ on: false, vol: 3, mode: 'outside', mix: false }, settings.ambient || {});
 settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});

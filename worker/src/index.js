@@ -9,6 +9,8 @@
 //        GET /lightning      nearest GOES lightning within 30 mi of ?lat=&lon=
 //        GET /lightning.bin  all flashes of the last 15 minutes (for the radar)
 //        GET /cells          NEXRAD storm-cell tracking, passed through from IEM
+//        GET /news?u=&u=     headlines from RSS/Atom feeds (cached 10 minutes)
+//        POST /rem/list|add|cancel   reminders and timers, kept by the Reminders Durable Object
 // Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
 //        check 15-minute model precipitation for "rain/snow soon"; once a day at each
 //        subscription's chosen time, send the morning brief.
@@ -19,6 +21,8 @@
 import { generateVapid, sendPush } from './webpush.js';
 import { national, briefDue, briefPush } from './brief.js';
 export { Lightning } from './lightning.js';
+export { Reminders } from './reminders.js';
+import { news } from './news.js';
 import { CELLS_URL, parseCells, nearPasses, passText } from '../../js/cells.js';
 
 const UA = 'EET push server (github.com/oilasse/eet)';
@@ -346,7 +350,7 @@ function cleanBrief(b) {
 }
 
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const headers = cors(req, env);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers });
     const url = new URL(req.url);
@@ -364,6 +368,9 @@ export default {
       if (url.pathname === '/cells' && req.method === 'GET') {
         return json(await getCellsJSON(), 200, { ...headers, 'Cache-Control': 'public, max-age=60' });
       }
+      if (url.pathname === '/news' && req.method === 'GET') {
+        return json(await news(url.searchParams.getAll('u'), ctx), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
+      }
       if (url.pathname === '/brief' && req.method === 'GET') {
         return json(await national(env), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
       }
@@ -371,7 +378,14 @@ export default {
       const body = await req.json().catch(() => ({}));
       const endpoint = body.subscription?.endpoint || body.endpoint;
       if (!endpoint || !/^https:\/\//.test(endpoint)) return json({ error: 'missing subscription' }, 400, headers);
-      const key = `sub:${await sha(endpoint)}`;
+      const dev = await sha(endpoint);
+      const key = `sub:${dev}`;
+      if (url.pathname.startsWith('/rem/')) {
+        if (!env.REM) return json({ error: 'reminders not configured' }, 503, headers);
+        const stub = env.REM.get(env.REM.idFromName('rem'));
+        const r = await stub.fetch(`https://do/${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev, subscription: body.subscription, item: body.item, id: body.id }) });
+        return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
       if (url.pathname === '/subscribe') {
         const s = body.subscription;
         if (!s?.keys?.p256dh || !s?.keys?.auth) return json({ error: 'bad subscription' }, 400, headers);

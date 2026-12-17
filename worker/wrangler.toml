@@ -19,6 +19,15 @@ ALLOWED_ORIGINS = "https://oilasse.github.io"
 name = "LTG"
 class_name = "Lightning"
 
+# Reminders and timers: one Durable Object with an alarm set to the next item due.
+[[durable_objects.bindings]]
+name = "REM"
+class_name = "Reminders"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Lightning"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["Reminders"]

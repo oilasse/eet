@@ -2,36 +2,37 @@
 // connection. Weather data is not cached here; the app keeps its last good data itself.
 // tools/bump-version.sh updates the ?v= tags below along with the rest of the site.
 
-const VERSION = '?v=202612162048';
+const VERSION = '?v=202612171338';
 const CACHE = 'eet-' + VERSION.slice(3);
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/eet.css?v=202612162048',
-  './js/api.js?v=202612162048',
-  './js/ascii.js?v=202612162048',
-  './js/asciiradar.js?v=202612162048',
-  './js/audio.js?v=202612162048',
-  './js/grid.js?v=202612162048',
-  './js/main.js?v=202612162048',
-  './js/models.js?v=202612162048',
-  './js/push.js?v=202612162048',
-  './js/briefline.js?v=202612162048',
-  './js/radarsrc.js?v=202612162048',
-  './js/cells.js?v=202612162048',
-  './js/clockscene.js?v=202612162048',
-  './js/ambient.js?v=202612162048',
-  './js/wake.js?v=202612162048',
-  './js/shutter.js?v=202612162048',
-  './js/config.js?v=202612162048',
-  './js/nowcast.js?v=202612162048',
-  './js/panels.js?v=202612162048',
-  './js/radar.js?v=202612162048',
-  './js/store.js?v=202612162048',
-  './js/text.js?v=202612162048',
-  './js/units.js?v=202612162048',
-  './js/util.js?v=202612162048',
+  './css/eet.css?v=202612171338',
+  './js/api.js?v=202612171338',
+  './js/ascii.js?v=202612171338',
+  './js/asciiradar.js?v=202612171338',
+  './js/audio.js?v=202612171338',
+  './js/grid.js?v=202612171338',
+  './js/main.js?v=202612171338',
+  './js/models.js?v=202612171338',
+  './js/push.js?v=202612171338',
+  './js/briefline.js?v=202612171338',
+  './js/radarsrc.js?v=202612171338',
+  './js/cells.js?v=202612171338',
+  './js/clockscene.js?v=202612171338',
+  './js/ambient.js?v=202612171338',
+  './js/timekeep.js?v=202612171338',
+  './js/wake.js?v=202612171338',
+  './js/shutter.js?v=202612171338',
+  './js/config.js?v=202612171338',
+  './js/nowcast.js?v=202612171338',
+  './js/panels.js?v=202612171338',
+  './js/radar.js?v=202612171338',
+  './js/store.js?v=202612171338',
+  './js/text.js?v=202612171338',
+  './js/units.js?v=202612171338',
+  './js/util.js?v=202612171338',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/topojson-client.min.js',
@@ -78,6 +79,7 @@ self.addEventListener('notificationclick', e => {
     const panel = /[?&]panel=(\w+)/.exec(url);
     for (const c of all) {
       if ('focus' in c) {
+        c.postMessage({ type: 'open', url });
         if (panel) c.postMessage({ type: 'panel', panel: panel[1] });
         return c.focus();
       }

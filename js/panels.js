@@ -1,17 +1,18 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612162048';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612162048';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612162048';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612162048';
-import { settings } from './store.js?v=202612162048';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612162048';
-import { outlookText } from './nowcast.js?v=202612162048';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612162048';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612162048';
-import * as push from './push.js?v=202612162048';
-export { modelsPanel } from './models.js?v=202612162048';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171338';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171338';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171338';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171338';
+import { settings } from './store.js?v=202612171338';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171338';
+import { outlookText } from './nowcast.js?v=202612171338';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171338';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171338';
+import * as push from './push.js?v=202612171338';
+import * as tk from './timekeep.js?v=202612171338';
+export { modelsPanel } from './models.js?v=202612171338';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -860,6 +861,14 @@ export function sys(state, w) {
     lines.push(...flow([btn(ps.quiet.on ? `ON ${ps.quiet.start}-${ps.quiet.end}` : 'OFF', `cmd:PUSH QUIET ${ps.quiet.on ? 'OFF' : 'ON'}`, ps.quiet.on)], w));
     lines.push(...wrap('Change times: PUSH QUIET 22:00 07:00', w, 'dim'));
   }
+  // news feeds
+  lines.push(blank());
+  lines.push(L(seg('Headline feeds', 'mid')));
+  settings.news.feeds.forEach((f, i) => {
+    lines.push(...flow([btn(f.on ? 'ON' : 'OFF', `cmd:FEED TOGGLE ${i + 1}`, f.on), seg(f.name), seg(f.url.replace(/^https:\/\//, '').slice(0, 40), 'dim')], w));
+  });
+  lines.push(...flow([seg('Headlines on the clock ticker', 'dim'), btn('ON', 'cmd:NEWS TICKER ON', settings.news.ticker), btn('OFF', 'cmd:NEWS TICKER OFF', !settings.news.ticker)], w));
+  lines.push(...wrap('FEED ADD <url> [name] adds any RSS or Atom feed; FEED REMOVE <n> removes one.', w, 'dim'));
   // wake alarm
   lines.push(blank());
   lines.push(L(seg('Wake alarm', 'mid')));
@@ -903,6 +912,96 @@ export function sys(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- TIME
+const whenText = ms => {
+  const d = new Date(ms), now = new Date();
+  const t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(now.getFullYear(), now.getMonth(), now.getDate())) / 86400e3);
+  if (days === 0) return t;
+  if (days === 1) return `tomorrow ${t}`;
+  if (days < 7) return `${d.toLocaleDateString([], { weekday: 'short' })} ${t}`;
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${t}`;
+};
+const repText = r => (r.type === 'daily' ? 'daily' : r.type === 'weekdays' ? 'weekdays' : `every ${tk.DOWS[r.dow].toLowerCase()}`);
+
+export function time(state, w) {
+  const lines = [...head('Form EET-TIME:', 'Reminders, Timers, Countdowns')];
+  const card = state.remCard;
+  if (card) {
+    lines.push([seg(` ${card.kind === 'timer' ? 'TIMER DONE' : 'REMINDER'} `, 'inv')]);
+    lines.push(...wrap(card.text || (card.kind === 'timer' ? 'Timer' : 'Reminder'), w, 'hi'));
+    lines.push(...flow([btn('SNOOZE 10 MIN', 'remsnooze'), btn('DONE', 'remdone')], w));
+    lines.push(blank());
+  }
+  const now = Date.now();
+  const timers = tk.items.filter(x => x.kind === 'timer' && x.at > now);
+  const rems = tk.items.filter(x => x.kind === 'remind');
+  lines.push(L(seg('Timers', 'mid')));
+  if (!timers.length) lines.push(L(seg('None running. TIMER 25 MIN, TIMER 8 PM clock out', 'dim')));
+  for (const t of timers) {
+    const label = (t.text || 'Timer').toUpperCase();
+    lines.push(...flow([seg(label.slice(0, Math.max(8, w - 30)), 'hi'), seg(tk.remaining(t.at), 'hi'), seg(`at ${whenText(t.at)}${t.warn ? `, warn ${t.warn} min` : ''}${t.local ? ', in app only' : ''}`, 'dim'), btn('X', `remcancel:${t.id}`)], w));
+  }
+  lines.push(blank());
+  lines.push(L(seg('Reminders', 'mid')));
+  if (!rems.length) lines.push(L(seg('None. REMIND 3:30 PM text, REMIND 20 MIN text, REMIND DAILY 8 AM text', 'dim')));
+  for (const r of rems) {
+    lines.push(...flow([seg(whenText(r.at).padEnd(12), 'hi'), seg(r.text || 'Reminder'), ...(r.repeat ? [seg(`(${repText(r.repeat)})`, 'dim')] : []), btn('X', `remcancel:${r.id}`)], w));
+  }
+  lines.push(blank());
+  lines.push(L(seg('Countdowns', 'mid')));
+  const cds = [...settings.countdowns].sort((a, b) => a.date.localeCompare(b.date));
+  if (!cds.length) lines.push(L(seg('None. COUNTDOWN 1/8 road test', 'dim')));
+  cds.forEach(c => {
+    const i = settings.countdowns.indexOf(c);
+    lines.push(...flow([seg(tk.countdownText(c), tk.daysUntil(c.date) >= 0 ? 'hi' : 'dim'), seg(c.date, 'dim'), btn('X', `cmd:COUNTDOWN REMOVE ${i + 1}`)], w));
+  });
+  lines.push(blank());
+  lines.push(...flow([seg('Warn before timers end', 'dim'), ...[0, 5, 10, 15, 30].map(n => btn(n ? `${n} MIN` : 'OFF', `cmd:TIMER WARN ${n}`, (settings.timerWarn || 0) === n))], w));
+  const ps = push.support();
+  lines.push(...wrap(ps === 'ok'
+    ? 'Reminders and timers are sent as notifications from the push server, so they arrive with EET closed. Timers also ring with the alarm tone while EET is open. Tap a reminder notification to snooze it.'
+    : 'Push is not set up on this device, so reminders are unavailable and timers only ring while EET is open. Turn on push in SYS (on iPhone, from the Home Screen app).', w, 'dim'));
+  return out(lines);
+}
+
+// ---------------------------------------------------------------- NEWS
+const agoShort = ts => {
+  const m = Math.round((Date.now() - ts) / 60e3);
+  return m < 60 ? `${Math.max(1, m)}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+};
+export function newsItems(state) {
+  const feeds = state.news?.feeds || [];
+  const names = Object.fromEntries(settings.news.feeds.map(f => [f.url, f.name]));
+  const all = [];
+  for (const f of feeds) for (const it of f.items) all.push({ ...it, src: names[f.url] || f.title || 'Feed' });
+  return all.sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+export function news(state, w) {
+  const lines = [...head('Report EET-NEWS:', 'Headlines')];
+  const on = settings.news.feeds.filter(f => f.on);
+  if (!on.length) {
+    lines.push(...wrap('No feeds turned on. Turn some on in SYS, or FEED ADD <url>.', w, 'mid'));
+    return out(lines);
+  }
+  if (!state.news) return out([...lines, ...pending(state, 'news', 'Headlines', w)]);
+  for (const f of state.news.feeds) if (f.error) lines.push(...wrap(`${settings.news.feeds.find(x => x.url === f.url)?.name || f.url}: ${f.error}`, w, 'dim'));
+  const items = newsItems(state);
+  if (!items.length) lines.push(L(seg('No headlines right now.', 'mid')));
+  const srcW = Math.min(12, Math.max(...items.map(x => x.src.length), 2));
+  for (const it of items.slice(0, 80)) {
+    const pre = `${it.src.slice(0, srcW).padEnd(srcW)} ${(it.ts ? agoShort(it.ts) : '').padStart(3)}  `;
+    const body = wrap(ascii(it.title), Math.max(10, w - pre.length));
+    body.forEach((ln, i) => {
+      const act = it.link ? `link:${it.link}` : undefined;
+      lines.push([seg(i ? ' '.repeat(pre.length) : pre, 'dim'), ...ln.map(sg => ({ ...sg, c: i ? sg.c : 'hi', a: act }))]);
+    });
+  }
+  lines.push(blank());
+  lines.push(...wrap(`Updated ${state.updated.news ? ago(state.updated.news) : 'just now'}. Tap a headline to open it. Feeds: SYS, FEED ADD <url>, FEED REMOVE <n>.`, w, 'dim'));
+  return out(lines);
+}
+
 export function help(state, w) {
   const cmds = [
     ['NOW', 'Current conditions'],
@@ -938,6 +1037,12 @@ export function help(state, w) {
     ['ALARM 6:30 AM|ON|OFF|TEST', 'Wake alarm (rings while EET is open)'],
     ['ALARM TONE|DAYS|WEATHER', 'Tone, days, earlier for bad weather'],
     ['CHIME ON|OFF', 'Two beeps on the hour in clock mode'],
+    ['REMIND 3:30 PM|20 MIN|TOMORROW 9 AM <text>', 'Push reminder'],
+    ['REMIND DAILY|WEEKDAYS 8 AM <text>', 'Repeating reminder (also WEEKLY MON)'],
+    ['TIMER 25 MIN|8 PM <label> [WARN 10]', 'Timer, with a warning before it ends'],
+    ['COUNTDOWN 1/8 <text>', 'Days until a date (clock ticker too)'],
+    ['TIME', 'Reminders, timers and countdowns'],
+    ['NEWS', 'Headlines; FEED ADD <url>, FEEDS'],
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
     ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],
     ['UPDATE', 'Fetch the newest version and reload'],

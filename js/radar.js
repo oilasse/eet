@@ -3,10 +3,10 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612162048';
-import { esc, fmtTime } from './util.js?v=202612162048';
-import { getSPCPolygons } from './api.js?v=202612162048';
-import { intensity } from './asciiradar.js?v=202612162048';
+import { settings } from './store.js?v=202612171338';
+import { esc, fmtTime } from './util.js?v=202612171338';
+import { getSPCPolygons } from './api.js?v=202612171338';
+import { intensity } from './asciiradar.js?v=202612171338';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
