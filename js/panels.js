@@ -1,17 +1,17 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612160127';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612160127';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612160127';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612160127';
-import { settings } from './store.js?v=202612160127';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612160127';
-import { outlookText } from './nowcast.js?v=202612160127';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612160127';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612160127';
-import * as push from './push.js?v=202612160127';
-export { modelsPanel } from './models.js?v=202612160127';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612162048';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612162048';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612162048';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612162048';
+import { settings } from './store.js?v=202612162048';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612162048';
+import { outlookText } from './nowcast.js?v=202612162048';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612162048';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612162048';
+import * as push from './push.js?v=202612162048';
+export { modelsPanel } from './models.js?v=202612162048';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];

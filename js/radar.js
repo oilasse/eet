@@ -3,9 +3,10 @@
 // In amber mode each radar tile is recolored on a canvas by echo intensity.
 
 /* global L, topojson */
-import { settings } from './store.js?v=202612160127';
-import { esc, fmtTime } from './util.js?v=202612160127';
-import { getSPCPolygons } from './api.js?v=202612160127';
+import { settings } from './store.js?v=202612162048';
+import { esc, fmtTime } from './util.js?v=202612162048';
+import { getSPCPolygons } from './api.js?v=202612162048';
+import { intensity } from './asciiradar.js?v=202612162048';
 
 const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const TILE_ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -51,34 +52,17 @@ export function setSatellite(name) {
 }
 
 // --- amber recolor -------------------------------------------------------
-// The composite uses a blue-green-yellow-red-magenta-white scale. Hue gives the rank of
-// the echo; the result is drawn as amber whose brightness and opacity rise with intensity.
+// Each pixel's echo strength comes from the same decoder as the ASCII radar (exact dBZ for
+// the IEM mosaic, so clear-air clutter below 15 dBZ drops out); brightness and opacity rise
+// with intensity.
 const lut = new Map();
 function amberFor(r, g, b) {
   const key = (r << 16) | (g << 8) | b;
   let v = lut.get(key);
   if (v) return v;
-  const max = Math.max(r, g, b), min = Math.min(r, g, b);
-  const s = max === 0 ? 0 : (max - min) / max;
-  let h = 0;
-  if (max !== min) {
-    if (max === r) h = ((g - b) / (max - min)) % 6;
-    else if (max === g) h = (b - r) / (max - min) + 2;
-    else h = (r - g) / (max - min) + 4;
-    h *= 60;
-    if (h < 0) h += 360;
-  }
-  let k;
-  if (s < 0.2 && max > 200) k = 1.0;                 // white / extreme
-  else if (s < 0.2) k = 0.12;                        // grey, weak
-  else if (h >= 255 && h < 345) k = 0.9;             // magenta / purple
-  else if (h >= 170 && h < 255) k = 0.12;            // blue, light echoes
-  else if (h >= 90 && h < 170) k = 0.22 + 0.18 * (170 - h) / 80; // green
-  else if (h >= 45 && h < 90) k = 0.5;               // yellow
-  else if (h >= 15 && h < 45) k = 0.62;              // orange
-  else k = 0.76;                                     // red
+  const k = intensity(r, g, b);
   const lerp = (a, b2) => Math.round(a + (b2 - a) * k);
-  v = [lerp(120, 255), lerp(70, 240), lerp(10, 190), Math.round(70 + 185 * Math.min(1, k * 1.25))];
+  v = k <= 0 ? [0, 0, 0, 0] : [lerp(120, 255), lerp(70, 240), lerp(10, 190), Math.round(70 + 185 * Math.min(1, k * 1.25))];
   lut.set(key, v);
   return v;
 }

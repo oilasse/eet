@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612160127';
+import { seg } from './text.js?v=202612162048';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -20,12 +20,41 @@ function latOf(y) {
   return (360 / Math.PI) * Math.atan(Math.exp((0.5 - y) * 2 * Math.PI)) - 90;
 }
 
-// Echo intensity 0..1 from the composite's color scale (blue < green < yellow < red < magenta < white).
+// Echo intensity 0..1. The IEM N0Q mosaic colors each 0.5 dBZ step from -32 to +95 dBZ
+// with a known palette (pyIEM's composite_n0q ramp), so a pixel maps back to an exact dBZ.
+// Weak returns below 15 dBZ (clear air, insects, ground clutter) count as nothing; that
+// palette draws them in pale greys and yellows that a hue guess would read as heavy.
+// Colors not in that palette (single-site RIDGE products) fall back to a hue reading of
+// the usual NWS scale.
+const N0Q_HEX = '85718f85728f86738d87758b87768b887789897987897a878a7b858b7d848b7e848c7f828d81808d82808e837e8f847c8f857c90877b918879918979928b77938d759691539894579b975b9d9a60a09d64a3a068a5a36da8a671aaa976adac7ab0af7eb2b283b7b88cbabb90bdbe94bfc199c2c49dc4c7a2c7caa6cacdaaccd0afd2d4b4cfd2b4c9ccb4c6c9b4c3c7b4c0c4b4bdc1b4b9beb4b6bbb4b3b9b4b0b6b4adb3b4aab0b4a4abb4a0a8b49da5b49aa2b497a0b4949db4919ab4949bb59098b48c95b38892b2808cb07c89af7886ae7483ac7080ab6c7daa6779a96376a85f73a75b70a6576da44f67a24b64a14761a0435e9f415b9e4361a24568a6486faa4a76ae4d7db24f84b6518bbb5699c3599fc75ba6cb5eadcf60b4d462bbd865c2dc67c9e06ad0e46fd6e868d6d759d6b352d6a24bd69043d67e3cd66d35d65b11d51811d11710cd1710c81610c4160fbc150fb7140eb3140eaf130eab130da6120da2120d9e110c99110c95100c91100b880f0b840e0a800e0a7c0d0a770d09730c096f0c096b0b08660b08620a095e09327308467d085b88076f9207849d0698a806adb205c1bd05d6c704ead204ffe200ffd800ffd300ffce00ffc900ffc400ffc000ffbb00ffb600ffb100ffac00ffa700ffa200ff9900ff9400ff8f00ff8a00ff8500ff8000ff0000f80000f10000ea0000e30000d50000cd0000c60000bf0000b80000b10000aa0000a300009b00009400008d00007f0000780000710000fffffffff5ffffeaffffdfffffd4ffffc9ffffbeffffb3ffff9dffff92ffff75fffc6bfdf960faf656f7f34bf4f040f1ed36efea2bece720e9e10be3b200ffac00fca400f79b00f49300ef8800ea8300e87900e27200dd6900db05ecf005ebf005eaf005dde005dce005dbe005cdd005ccd004bdc004bcc004bbc004aeb004adb0049ea0049da0049ca0038e90038d90038c90037e80037d80036f70036e70036d70025f60025e60024f50024e50024d50023f40023e40023d40013030012f30012020011f20011e203a67b53a66b53a65b53a64b53a63b53a62b5';
+const N0Q = new Map();
+for (let i = 0; i < N0Q_HEX.length / 6; i++) N0Q.set(parseInt(N0Q_HEX.slice(i * 6, i * 6 + 6), 16), -32 + i * 0.5);
+const N0Q_RGB = [...N0Q.keys()].map(k => [k >> 16, (k >> 8) & 255, k & 255, N0Q.get(k)]);
+export function dbzToK(dbz) {
+  if (dbz < 15) return 0;
+  const pts = [[15, 0.12], [20, 0.2], [30, 0.35], [40, 0.5], [50, 0.7], [55, 0.8], [60, 0.9], [65, 1]];
+  for (let i = 1; i < pts.length; i++) {
+    if (dbz <= pts[i][0]) { const [a, ka] = pts[i - 1], [b, kb] = pts[i]; return ka + (kb - ka) * (dbz - a) / (b - a); }
+  }
+  return 1;
+}
+function mosaicDbz(r, g, b) {
+  const exact = N0Q.get((r << 16) | (g << 8) | b);
+  if (exact !== undefined) return exact;
+  let best = null, bd = 13;
+  for (const [R, G, B, d] of N0Q_RGB) {
+    const e = Math.abs(R - r) + Math.abs(G - g) + Math.abs(B - b);
+    if (e < bd) { bd = e; best = d; }
+  }
+  return best;
+}
 const kCache = new Map();
-function intensity(r, g, b) {
+export function intensity(r, g, b) {
   const key = (r << 16) | (g << 8) | b;
   let k = kCache.get(key);
   if (k !== undefined) return k;
+  const dbz = mosaicDbz(r, g, b);
+  if (dbz !== null) { k = dbzToK(dbz); kCache.set(key, k); return k; }
   const max = Math.max(r, g, b), min = Math.min(r, g, b);
   const s = max === 0 ? 0 : (max - min) / max;
   let h = 0;
@@ -37,7 +66,7 @@ function intensity(r, g, b) {
     if (h < 0) h += 360;
   }
   if (s < 0.2 && max > 200) k = 1.0;
-  else if (s < 0.2) k = 0.12;
+  else if (s < 0.2) k = 0;
   else if (h >= 255 && h < 345) k = 0.9;
   else if (h >= 170 && h < 255) k = 0.12;
   else if (h >= 90 && h < 170) k = 0.22 + 0.18 * (170 - h) / 80;
@@ -305,8 +334,17 @@ export class AsciiRadar {
     const now = collect(latest);
     if (now.missing) return { ready: false };
     if (!now.pts.length) return { ready: true, none: true };
-    let best = now.pts[0], bd = Infinity;
-    for (const p of now.pts) { const d = p[0] * p[0] + p[1] * p[1]; if (d < bd) { bd = d; best = p; } }
+    // nearest heavy echo that is part of a real cell (at least 3 heavy samples within about
+    // 5 km), so a stray pixel of clutter or a speckle can't count as a storm
+    const r5 = (5 / kmPx) ** 2;
+    const byDist = now.pts.map(p => [p, p[0] * p[0] + p[1] * p[1]]).sort((a, b) => a[1] - b[1]);
+    let best = null, bd = Infinity;
+    for (const [p, d] of byDist) {
+      let n = 0;
+      for (const q of now.pts) if ((q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2 <= r5 && ++n >= 3) break;
+      if (n >= 3) { best = p; bd = d; break; }
+    }
+    if (!best) return { ready: true, none: true };
     const centroid = (pts, c, rad) => {
       let sx = 0, sy = 0, n = 0;
       for (const p of pts) if ((p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 <= rad * rad) { sx += p[0]; sy += p[1]; n++; }
