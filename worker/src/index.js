@@ -435,7 +435,7 @@ export default {
       if (url.pathname.startsWith('/rem/')) {
         if (!env.REM) return json({ error: 'reminders not configured' }, 503, headers);
         const stub = env.REM.get(env.REM.idFromName('rem'));
-        const r = await stub.fetch(`https://do/${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev, subscription: body.subscription, item: body.item, id: body.id }) });
+        const r = await stub.fetch(`https://do/${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev, subscription: body.subscription, item: body.item, id: body.id, notes: body.notes, at: body.at }) });
         return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
       }
       if (url.pathname === '/subscribe') {

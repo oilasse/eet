@@ -1,20 +1,21 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171410';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171410';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171410';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171410';
-import { settings } from './store.js?v=202612171410';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171410';
-import { outlookText } from './nowcast.js?v=202612171410';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171410';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171410';
-import * as push from './push.js?v=202612171410';
-import * as tk from './timekeep.js?v=202612171410';
-import * as wk from './work.js?v=202612171410';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612171410';
-export { modelsPanel } from './models.js?v=202612171410';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171415';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171415';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171415';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171415';
+import { settings } from './store.js?v=202612171415';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171415';
+import { outlookText } from './nowcast.js?v=202612171415';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171415';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171415';
+import * as push from './push.js?v=202612171415';
+import * as tk from './timekeep.js?v=202612171415';
+import * as wk from './work.js?v=202612171415';
+import * as nt from './notes.js?v=202612171415';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612171415';
+export { modelsPanel } from './models.js?v=202612171415';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -1043,6 +1044,31 @@ export function workPanel(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- NOTES
+export function notesPanel(state, w) {
+  const lines = [...head('Form EET-NOTE:', 'Notes and To-dos')];
+  const list = nt.ordered();
+  if (!list.length) lines.push(...wrap('Nothing yet. TODO buy bike lights, NOTE locker code is on the card.', w, 'dim'));
+  let last = '';
+  list.forEach(n => {
+    const grp = n.kind === 'todo' ? 'TO-DO' : 'NOTES';
+    if (grp !== last) { if (last) lines.push(blank()); lines.push(L(seg(grp, 'mid'))); last = grp; }
+    const box = n.kind === 'todo' ? (n.done ? '[x] ' : '[ ] ') : '- ';
+    const body = wrap(ascii(n.text), Math.max(8, w - box.length - 6));
+    body.forEach((ln, i) => {
+      const cls = n.done ? 'dim' : n.kind === 'todo' ? 'hi' : '';
+      const act = n.kind === 'todo' ? `note:${n.id}` : undefined;
+      const row = [seg(i ? ' '.repeat(box.length) : box, n.done ? 'dim' : 'mid', act), ...ln.map(sg => ({ ...sg, c: cls, a: act }))];
+      if (i === 0) row.push(seg(' '), btn('X', `notedel:${n.id}`));
+      lines.push(row);
+    });
+  });
+  lines.push(blank());
+  if (nt.notes.some(n => n.kind === 'todo' && n.done)) lines.push(L(btn('CLEAR DONE', 'cmd:CLEAR DONE')));
+  lines.push(...wrap(`Tap a to-do to check it off. Open to-dos show on the clock.${push.support() === 'ok' ? ' Backed up to the push server.' : ' Turn on push to back these up.'}`, w, 'dim'));
+  return out(lines);
+}
+
 // ---------------------------------------------------------------- TIME
 const whenText = ms => {
   const d = new Date(ms), now = new Date();
@@ -1054,6 +1080,13 @@ const whenText = ms => {
   return `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })} ${t}`;
 };
 const repText = r => (r.type === 'daily' ? 'daily' : r.type === 'weekdays' ? 'weekdays' : `every ${tk.DOWS[r.dow].toLowerCase()}`);
+
+export function worldTime(tz, now = Date.now()) {
+  const f = new Intl.DateTimeFormat([], { timeZone: tz, hour: 'numeric', minute: '2-digit', weekday: 'short' });
+  const mine = new Date(now).toLocaleDateString([], { weekday: 'short' });
+  const parts = Object.fromEntries(f.formatToParts(new Date(now)).map(x => [x.type, x.value]));
+  return `${parts.hour}:${parts.minute} ${parts.dayPeriod || ''}`.trim() + (parts.weekday !== mine ? ` ${parts.weekday}` : '');
+}
 
 export function time(state, w) {
   const lines = [...head('Form EET-TIME:', 'Reminders, Timers, Countdowns')];
@@ -1089,6 +1122,11 @@ export function time(state, w) {
     const i = settings.countdowns.indexOf(c);
     lines.push(...flow([seg(tk.countdownText(c), tk.daysUntil(c.date) >= 0 ? 'hi' : 'dim'), seg(c.date, 'dim'), btn('X', `cmd:COUNTDOWN REMOVE ${i + 1}`)], w));
   });
+  lines.push(blank());
+  lines.push(L(seg('World clocks', 'mid')));
+  const wc = settings.worldClocks || [];
+  if (!wc.length) lines.push(L(seg('None. WORLD ADD TOKYO', 'dim')));
+  wc.forEach((c, i) => lines.push(...flow([seg(c.name.toUpperCase().padEnd(14), 'hi'), seg(worldTime(c.tz), 'hi'), seg(c.tz, 'dim'), btn('X', `cmd:WORLD REMOVE ${i + 1}`)], w)));
   lines.push(blank());
   lines.push(...flow([seg('Warn before timers end', 'dim'), ...[0, 5, 10, 15, 30].map(n => btn(n ? `${n} MIN` : 'OFF', `cmd:TIMER WARN ${n}`, (settings.timerWarn || 0) === n))], w));
   const ps = push.support();
@@ -1175,6 +1213,14 @@ export function help(state, w) {
     ['TIMER 25 MIN|8 PM <label> [WARN 10]', 'Timer, with a warning before it ends'],
     ['COUNTDOWN 1/8 <text>', 'Days until a date (clock ticker too)'],
     ['TIME', 'Reminders, timers and countdowns'],
+    ['TIME <city>', 'Time there; WORLD ADD <city>, WORLD REMOVE n'],
+    ['NOTE <text>, TODO <text>', 'Notes and to-dos (NOTES tab)'],
+    ['CLEAR DONE', 'Remove checked-off to-dos'],
+    ['CALC 14*3.5, ANS', 'Calculator (+ - * / ^ % sqrt pi)'],
+    ['CONVERT 30 km mi', 'Units; also 72F C, 5 ft 10 in cm'],
+    ['PAY 23.5 h 15.25 [OT]', 'Hours x rate (OT: time and a half past 40)'],
+    ['HOURS 8:55 AM 5:30 PM [BREAK 30]', 'Time between two clock times'],
+    ['TIP 42.80 20% [SPLIT 3]', 'Tip and split'],
     ['WORK', 'Work schedule; SHIFT MON 9-5, SHIFT TUE OFF'],
     ['RIDE', 'Ride window, limits, routes'],
     ['ROUTE SAVE|END|REMOVE <name>', 'Route ends from the current location'],

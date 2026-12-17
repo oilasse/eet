@@ -6,7 +6,7 @@
 //   N0S     single-site storm-relative velocity
 // Archive: IEM keeps the composite and single-site images; radar.py lists the scan times.
 
-import { OFFSETS } from './asciiradar.js?v=202612171410';
+import { OFFSETS } from './asciiradar.js?v=202612171415';
 
 const IEM = 'https://mesonet.agron.iastate.edu';
 export const PRODUCTS = ['MOSAIC', 'N0B', 'N0S'];

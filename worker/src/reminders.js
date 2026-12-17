@@ -159,6 +159,21 @@ export class Reminders {
       await this.rearm();
       return Response.json({ item: it });
     }
+    // notes and to-dos backup: the newest copy wins
+    if (url.pathname === '/notes-get') {
+      return Response.json((await this.state.storage.get(`n:${dev}`)) || { notes: [], at: 0 });
+    }
+    if (url.pathname === '/notes-put') {
+      const notes = (Array.isArray(b.notes) ? b.notes : []).slice(0, 300).map(n => ({
+        id: String(n.id || '').replace(/[^\w-]/g, '').slice(0, 24), kind: n.kind === 'todo' ? 'todo' : 'note',
+        text: String(n.text || '').slice(0, 500), done: !!n.done, t: +n.t || 0,
+      })).filter(n => n.id && n.text);
+      const at = +b.at || Date.now();
+      const old = await this.state.storage.get(`n:${dev}`);
+      if (old && old.at > at) return Response.json(old);
+      await this.state.storage.put(`n:${dev}`, { notes, at });
+      return Response.json({ ok: true, at });
+    }
     if (url.pathname === '/cancel') {
       await this.state.storage.delete(`i:${dev}:${String(b.id || '').replace(/[^\w-]/g, '')}`);
       await this.rearm();

@@ -1,26 +1,28 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171410';
-import { load, save, settings, saveSettings } from './store.js?v=202612171410';
-import * as api from './api.js?v=202612171410';
-import * as P from './panels.js?v=202612171410';
-import * as audio from './audio.js?v=202612171410';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171410';
-import { Grid, Screen } from './grid.js?v=202612171410';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171410';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171410';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171410';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171410';
-import * as rsrc from './radarsrc.js?v=202612171410';
-import * as std from './radar.js?v=202612171410';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171410';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171410';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171410';
-import * as ambient from './ambient.js?v=202612171410';
-import * as tk from './timekeep.js?v=202612171410';
-import * as wk from './work.js?v=202612171410';
-import * as wake from './wake.js?v=202612171410';
-import { shutter } from './shutter.js?v=202612171410';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171410';
-import * as push from './push.js?v=202612171410';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171415';
+import { load, save, settings, saveSettings } from './store.js?v=202612171415';
+import * as api from './api.js?v=202612171415';
+import * as P from './panels.js?v=202612171415';
+import * as audio from './audio.js?v=202612171415';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171415';
+import { Grid, Screen } from './grid.js?v=202612171415';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171415';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171415';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171415';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171415';
+import * as rsrc from './radarsrc.js?v=202612171415';
+import * as std from './radar.js?v=202612171415';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171415';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171415';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171415';
+import * as ambient from './ambient.js?v=202612171415';
+import * as tk from './timekeep.js?v=202612171415';
+import * as wk from './work.js?v=202612171415';
+import * as nt from './notes.js?v=202612171415';
+import * as tools from './tools.js?v=202612171415';
+import * as wake from './wake.js?v=202612171415';
+import { shutter } from './shutter.js?v=202612171415';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171415';
+import * as push from './push.js?v=202612171415';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -53,7 +55,7 @@ let flash = false;
 
 const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
-  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['work', 'WORK', 'WORK'], ['ride', 'RIDE', 'RIDE'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
+  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['work', 'WORK', 'WORK'], ['ride', 'RIDE', 'RIDE'], ['notes', 'NOTES', 'NOTE'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
 const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
@@ -239,7 +241,7 @@ function panelOut(w) {
   const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : 0;
   const key = `${state.panel}|${w}|${version}|${settings.units}|${live}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel }[state.panel] || P.now;
+    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel, notes: P.notesPanel }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -902,6 +904,8 @@ function drawClock(G) {
   const info = [];
   const p = state.obs?.p;
   if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
+  const wc_ = (settings.worldClocks || []).slice(0, 3).map(c => `${c.name.toUpperCase()} ${P.worldTime(c.tz)}`);
+  if (wc_.length) info.push([seg(wc_.join('   '), 'mid')]);
   const wl_ = P.workLine();
   if (wl_) info.push([seg(wl_.t, wl_.c)]);
   for (const tl of timerLines()) info.push([seg(tl, 'hi')]);
@@ -915,6 +919,7 @@ function drawClock(G) {
   if (rl) info.push([seg(rl, 'mid')]);
   const ride_ = P.rideLine(state);
   if (ride_) info.push([seg(ride_.t, 'mid')]);
+  for (const n of nt.openTodos().slice(0, 3)) info.push([seg(`TODO ${ascii(n.text)}`, 'mid')]);
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
@@ -1307,6 +1312,7 @@ const timerLines = () => tk.items.filter(t => t.kind === 'timer' && t.at > Date.
   .map(t => `${(t.text || 'TIMER').toUpperCase()} ${tk.remaining(t.at)}`);
 setInterval(timeTick, 1000);
 setTimeout(() => { if (Object.keys(wk.work().shifts).length || wk.leaves().length) workSync(true); }, 6000);
+setTimeout(() => { nt.restore().then(r => { if (r) { log('Notes restored from backup'); invalidate(); } }).catch(() => {}); }, 7000);
 
 async function remindCommand(kind, arg) {
   const p = tk.parse(kind, arg);
@@ -1491,6 +1497,48 @@ function leaveCommand(C, arg, A) {
   invalidate();
 }
 
+// ------------------------------------------------------------------ notes, world clocks, calculator
+let calcAns = load('calcAns', 0);
+function calcOut(expr, text, value) {
+  if (value != null && Number.isFinite(value)) { calcAns = value; save('calcAns', calcAns); }
+  const hist = load('calcHist', []);
+  const line = expr ? `${expr} = ${text}` : text;
+  hist.push(line);
+  save('calcHist', hist.slice(-10));
+  log(line);
+}
+async function findZone(name) {
+  try { new Intl.DateTimeFormat('en-US', { timeZone: name }); return { name: name.split('/').pop().replace(/_/g, ' '), tz: name }; } catch { /* not a zone id */ }
+  const q = new URLSearchParams({ name: name.trim(), count: '1', language: 'en', format: 'json' });
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?${q}`);
+  const j = await r.json();
+  const p = j.results?.[0];
+  if (!p?.timezone) return null;
+  return { name: p.name, tz: p.timezone, where: [p.admin1, p.country].filter(Boolean).join(', ') };
+}
+async function worldCommand(C, arg, A) {
+  const wc = settings.worldClocks || (settings.worldClocks = []);
+  if (C === 'TIME') {
+    const z = await findZone(arg).catch(() => null);
+    if (!z) return log(`No place called ${arg}`);
+    return log(`${z.name}${z.where ? `, ${z.where}` : ''}: ${P.worldTime(z.tz)} (${z.tz})`);
+  }
+  const rm = /^(REMOVE|DEL)\s+(\d+)$/.exec(A);
+  if (rm) {
+    if (!wc[+rm[2] - 1]) return log('No such clock');
+    log(`Removed ${wc.splice(+rm[2] - 1, 1)[0].name}`);
+  } else if (/^ADD\s+/.test(A)) {
+    const z = await findZone(arg.replace(/^add\s+/i, '')).catch(() => null);
+    if (!z) return log('Place not found');
+    if (wc.length >= 6) return log('Up to 6 world clocks');
+    wc.push({ name: z.name.slice(0, 14), tz: z.tz });
+    log(`Added ${z.name}: ${P.worldTime(z.tz)}`);
+  } else if (!A) return show('time');
+  else return log('Usage: WORLD ADD <city>, WORLD REMOVE n, TIME <city>');
+  saveSettings();
+  invalidate();
+}
+
 // Night ambience: runs in clock mode between sunset and sunrise when turned on.
 function ambientCond() {
   const p = state.obs?.p;
@@ -1649,6 +1697,8 @@ function act(a) {
   if (kind === 'remsnooze') return snoozeCard();
   if (kind === 'remdone') { state.remCard = null; return invalidate(); }
   if (kind === 'timerstop') return stopTimerRing();
+  if (kind === 'note') { const n = nt.toggle(arg); if (n) log(`${n.done ? 'Done' : 'Not done'}: ${n.text}`); return invalidate(); }
+  if (kind === 'notedel') { nt.remove(arg); return invalidate(); }
   if (kind === 'workday') { state.workSel = state.workSel === arg ? null : arg; return invalidate(); }
   if (kind === 'workdone') { state.workSel = null; return invalidate(); }
   if (kind === 'workset' || kind === 'workoff' || kind === 'workadj') return workEdit(kind, arg);
@@ -2482,7 +2532,25 @@ function exec(raw) {
     return invalidate();
   }
   if (C === 'TIMER') return arg ? remindCommand('timer', arg) : show('time');
-  if (C === 'TIMERS' || C === 'REMINDERS' || C === 'TIME') { if (C !== 'TIME' || !arg) { tk.sync().then(() => draw()).catch(() => {}); return show('time'); } }
+  if (C === 'TIMERS' || C === 'REMINDERS' || C === 'TIME') { if (C !== 'TIME' || !arg) { tk.sync().then(() => invalidate()).catch(() => {}); return show('time'); } return worldCommand('TIME', arg, A); }
+  if (C === 'WORLD' || C === 'CLOCKS') return worldCommand('WORLD', arg, A);
+  if (C === 'NOTE' || C === 'TODO') {
+    if (!arg) return show('notes');
+    nt.add(C === 'TODO' ? 'todo' : 'note', arg);
+    log(`${C === 'TODO' ? 'To-do' : 'Note'} saved`);
+    return invalidate();
+  }
+  if (C === 'NOTES' || C === 'TODOS') return show('notes');
+  if (C === 'CLEAR' && A === 'DONE') { log(`Cleared ${nt.clearDone()} done to-do(s)`); return invalidate(); }
+  if (C === 'CALC' || C === '=') {
+    if (!arg) { const h = load('calcHist', []); if (!h.length) return log('Usage: CALC 14*3.5'); h.forEach(x => log(x)); return; }
+    try { const v = tools.calc(arg, calcAns); calcOut(arg, tools.fmtNum(v), v); } catch (e) { log(`CALC: ${e.message}`); }
+    return;
+  }
+  if (C === 'CONVERT' || C === 'CONV') { try { calcOut(arg, tools.convert(arg).split(' = ')[1], null); } catch (e) { log(`CONVERT: ${e.message}`); } return; }
+  if (C === 'PAY') { try { const r = tools.pay(arg); calcOut(null, r.text, r.value); } catch (e) { log(e.message); } return; }
+  if (C === 'HOURS') { try { const r = tools.between(arg); calcOut(null, `${r.text}`, +(r.min / 60).toFixed(4)); } catch (e) { log(e.message); } return; }
+  if (C === 'TIP') { try { const r = tools.tip(arg); calcOut(null, r.text, r.value); } catch (e) { log(e.message); } return; }
   if (C === 'COUNTDOWN' || C === 'COUNTDOWNS') {
     if (!arg) return show('time');
     const rm = /^(REMOVE|DEL|DELETE)\s+(\d+)$/.exec(A);

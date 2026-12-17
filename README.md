@@ -17,6 +17,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **Work schedule:** the WORK tab holds this week and next. Each shift sets push reminders on the push server: head out (a set time before, with the ride weather for that hour), clock in, and clock out (with the ride-home weather). The clock and TIME count down to clock-out.
 - **Ride window:** the RIDE tab scores each hour for biking from 0 to 10 (rain, wind, temperature, daylight) against your own limits, picks the best two hours left today, and shows headwind or tailwind on saved routes. LEAVE and RETURN set repeating trip checks that push 30 minutes before only when the weather breaks a limit.
 - **What to wear, air and UV:** a WEAR line on NOW, the clock and the brief (using wind chill at riding speed when you ride), US AQI with the main pollutant and today's peak UV (Open-Meteo / CAMS). Push can warn the evening before a freeze (a second reminder at 10 PM to drip faucets on a hard freeze) and when AQI reaches a level you set.
+- **Notes, world clocks, calculator:** NOTE and TODO keep notes and a checklist (NOTES tab; open to-dos on the clock), backed up to the push server. WORLD ADD keeps up to six cities' times in TIME and on the clock; TIME <city> prints one. CALC, CONVERT, PAY, HOURS and TIP do the math in the command line, with ANS for the last result.
 - **Headlines:** the NEWS tab lists the newest headlines from RSS or Atom feeds (AP and NPR by default; Ars Technica, The Verge and Hacker News can be switched on in SYS, and any feed added with `FEED ADD`). The push server fetches and caches the feeds. The three newest also scroll on the clock ticker.
 - **Lightning:** flashes from the GOES-East Geostationary Lightning Mapper, collected every 20 seconds by the push server. NOW and the clock show the nearest flash within 30 miles and the 15-minute count; both radar modes draw every flash of the last 15 minutes as `*` (newest brightest); push can alert when lightning comes within 10, 20 or 30 miles, again only after 30 minutes without any.
 - **Now:** latest observation from the nearest reporting station, with an ASCII sky icon and wind compass
@@ -80,6 +81,11 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `ROUTE SAVE <name>`, `ROUTE END <name>`, `ROUTE REMOVE <name>` | Route ends from the current location |
 | `LEAVE WEEKDAYS 7:40 AM <label or route>`, `RETURN ...`, `LEAVE REMOVE n` | Trip checks (push only when bad) |
 | `PUSH TYPE FREEZE\|AQI ON\|OFF`, `PUSH AQI 51\|101\|151\|201` | Freeze and air quality pushes |
+| `NOTE <text>`, `TODO <text>`, `NOTES`, `CLEAR DONE` | Notes and to-dos |
+| `TIME <city>`, `WORLD ADD <city>`, `WORLD REMOVE n` | World clocks |
+| `CALC 14*3.5`, `CALC ANS*2`, `CALC` (history) | Calculator: + - * / ^ ( ) %, sqrt, pi |
+| `CONVERT 30 km mi`, `CONVERT 72F C`, `CONVERT 5 ft 10 in cm` | Unit conversion |
+| `PAY 23.5 h 15.25 [OT]`, `HOURS 8:55 AM 5:30 PM [BREAK 30]`, `TIP 42.80 20% [SPLIT 3]` | Pay, time worked, tips |
 | `REMIND 3:30 PM <text>`, `REMIND 20 MIN <text>`, `REMIND TOMORROW 9 AM <text>` | Push reminder, sent even with EET closed |
 | `REMIND DAILY 8 AM <text>`, `REMIND WEEKDAYS 7:40 AM <text>`, `REMIND WEEKLY MON 6 PM <text>` | Repeating reminder |
 | `TIMER 25 MIN`, `TIMER 1:30`, `TIMER 8 PM clock out`, `... WARN 10` | Timer; push when done (and a warning before), alarm tone while EET is open |
