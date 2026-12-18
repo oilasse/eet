@@ -6,7 +6,7 @@
 // strong gusts rattling the pane) and adds the terminal itself: a cooling fan, faint mains
 // hum, drive seeks when data comes in and relay clicks when the log prints.
 
-import * as drone from './drone.js?v=202612172257';
+import * as drone from './drone.js?v=202612180213';
 
 let ctx = null;
 let out = null;
@@ -399,3 +399,5 @@ export function setDrone(on, vol) {
   if (droneOn) drone.start(droneVol); else drone.stop(3);
 }
 export function droneMood(m) { drone.setMood(m); }
+export const dronePlaying = () => drone.playing();
+export function droneNext() { drone.next(); }

@@ -1,28 +1,28 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612172257';
-import { load, save, settings, saveSettings } from './store.js?v=202612172257';
-import * as api from './api.js?v=202612172257';
-import * as P from './panels.js?v=202612172257';
-import * as audio from './audio.js?v=202612172257';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612172257';
-import { Grid, Screen } from './grid.js?v=202612172257';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612172257';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612172257';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612172257';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612172257';
-import * as rsrc from './radarsrc.js?v=202612172257';
-import * as std from './radar.js?v=202612172257';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612172257';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612172257';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612172257';
-import * as ambient from './ambient.js?v=202612172257';
-import * as tk from './timekeep.js?v=202612172257';
-import * as wk from './work.js?v=202612172257';
-import * as nt from './notes.js?v=202612172257';
-import * as tools from './tools.js?v=202612172257';
-import * as wake from './wake.js?v=202612172257';
-import { shutter } from './shutter.js?v=202612172257';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612172257';
-import * as push from './push.js?v=202612172257';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612180213';
+import { load, save, settings, saveSettings } from './store.js?v=202612180213';
+import * as api from './api.js?v=202612180213';
+import * as P from './panels.js?v=202612180213';
+import * as audio from './audio.js?v=202612180213';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612180213';
+import { Grid, Screen } from './grid.js?v=202612180213';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612180213';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612180213';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612180213';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612180213';
+import * as rsrc from './radarsrc.js?v=202612180213';
+import * as std from './radar.js?v=202612180213';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612180213';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612180213';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612180213';
+import * as ambient from './ambient.js?v=202612180213';
+import * as tk from './timekeep.js?v=202612180213';
+import * as wk from './work.js?v=202612180213';
+import * as nt from './notes.js?v=202612180213';
+import * as tools from './tools.js?v=202612180213';
+import * as wake from './wake.js?v=202612180213';
+import { shutter } from './shutter.js?v=202612180213';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612180213';
+import * as push from './push.js?v=202612180213';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -920,6 +920,8 @@ function drawClock(G) {
   const ride_ = P.rideLine(state);
   if (ride_) info.push([seg(ride_.t, 'mid')]);
   for (const n of nt.openTodos().slice(0, 3)) info.push([seg(`TODO ${ascii(n.text)}`, 'mid')]);
+  const sys_ = ambient.dronePlaying();
+  if (sys_) info.push([seg(`SYSTEM ${String(sys_.n).padStart(2, '0')} ${sys_.name}`, 'dim')]);
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
@@ -2646,10 +2648,15 @@ function exec(raw) {
     const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
     if (A === 'ON' || A === 'OFF' || !A) a.drone = A ? A === 'ON' : !a.drone;
     else if (m) a.droneVol = +m[1];
-    else return log('Usage: DRONE ON|OFF, DRONE VOL 1-5');
+    else if (A === 'NEXT' || A === 'SKIP') {
+      if (!ambient.dronePlaying()) return log('No system playing (clock at night with SOUND on)');
+      ambient.droneNext();
+      return setTimeout(() => log(`Crossfading to SYSTEM ${String(ambient.dronePlaying().n).padStart(2, '0')} ${ambient.dronePlaying().name}`), 50);
+    }
+    else return log('Usage: DRONE ON|OFF, DRONE VOL 1-5, DRONE NEXT');
     saveSettings();
     ambient.setDrone(a.drone, a.droneVol);
-    log(`Drone ${a.drone ? `on, level ${a.droneVol} (under the night ambience)` : 'off'}`);
+    log(`Sleep systems ${a.drone ? `on, level ${a.droneVol} (under the night ambience)` : 'off'}`);
     return invalidate();
   }
   if (C === 'AMBIENT') {
