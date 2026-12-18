@@ -1,21 +1,21 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612171415';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612171415';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612171415';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612171415';
-import { settings } from './store.js?v=202612171415';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612171415';
-import { outlookText } from './nowcast.js?v=202612171415';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612171415';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612171415';
-import * as push from './push.js?v=202612171415';
-import * as tk from './timekeep.js?v=202612171415';
-import * as wk from './work.js?v=202612171415';
-import * as nt from './notes.js?v=202612171415';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612171415';
-export { modelsPanel } from './models.js?v=202612171415';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612172257';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612172257';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612172257';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612172257';
+import { settings } from './store.js?v=202612172257';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612172257';
+import { outlookText } from './nowcast.js?v=202612172257';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612172257';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612172257';
+import * as push from './push.js?v=202612172257';
+import * as tk from './timekeep.js?v=202612172257';
+import * as wk from './work.js?v=202612172257';
+import * as nt from './notes.js?v=202612172257';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612172257';
+export { modelsPanel } from './models.js?v=202612172257';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -895,6 +895,8 @@ export function sys(state, w) {
   const am = settings.ambient;
   lines.push(...flow([btn('ON', 'cmd:AMBIENT ON', am.on), btn('OFF', 'cmd:AMBIENT OFF', !am.on), seg('  Volume', 'dim'), btn('-', 'cmd:AMBIENT -'), seg(` ${am.vol} `, 'hi'), btn('+', 'cmd:AMBIENT +')], w));
   lines.push(...flow([seg('Listen from', 'dim'), btn('OUTSIDE', 'cmd:AMBIENT OUTSIDE', am.mode !== 'inside'), btn('INSIDE', 'cmd:AMBIENT INSIDE', am.mode === 'inside')], w));
+  lines.push(...flow([seg('Drone', 'dim'), btn('ON', 'cmd:DRONE ON', am.drone !== false), btn('OFF', 'cmd:DRONE OFF', am.drone === false), ...[1, 2, 3, 4, 5].map(n => btn(String(n), `cmd:DRONE VOL ${n}`, (am.droneVol || 3) === n))], w));
+  lines.push(...flow([seg('Sleep timer', 'dim'), ...[0, 30, 60, 90].map(n => btn(n ? `${n} MIN` : 'OFF', `cmd:SLEEP ${n || 'OFF'}`, (am.sleep || 0) === n))], w));
   lines.push(...flow([seg('Mix with other audio', 'dim'), btn('ON', 'cmd:AMBIENT MIX ON', !!am.mix), btn('OFF', 'cmd:AMBIENT MIX OFF', !am.mix)], w));
   lines.push(...wrap('Rain, wind, thunder and crickets from the current weather, in clock mode between sunset and sunrise. INSIDE puts the weather behind a window, with rain tapping the glass and gusts rattling the pane, and adds the terminal: fan, mains hum, drive seeks on data updates and relay clicks on log lines. Mix OFF plays with the ringer switch on silent (iOS 17 and later) but other audio like YouTube stops it. Mix ON plays under other audio but the silent switch mutes it. Either way it only plays while the clock is on screen, and picks back up when you return.', w, 'dim'));
   // morning brief
@@ -1229,6 +1231,8 @@ export function help(state, w) {
     ['AMBIENT ON|OFF|VOL 1-5', 'Night ambience in clock mode'],
     ['AMBIENT INSIDE|OUTSIDE', 'Hear it from indoors or out'],
     ['UPDATE', 'Fetch the newest version and reload'],
+    ['DRONE ON|OFF|VOL 1-5', 'Warm pad under the night ambience'],
+    ['SLEEP 30|60|90|OFF', 'Fade all clock sound after a while'],
     ['AMBIENT MIX ON|OFF', 'Play under other audio (silent switch mutes)'],
     ['UNITS US|METRIC', 'Set units'],
     ['CRT ON|OFF', 'Screen effects'],

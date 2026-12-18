@@ -1,7 +1,7 @@
 // Notes and to-dos, kept on the phone and backed up to the push server (newest copy wins).
 
-import { load, save } from './store.js?v=202612171415';
-import * as push from './push.js?v=202612171415';
+import { load, save } from './store.js?v=202612172257';
+import * as push from './push.js?v=202612172257';
 
 export let notes = load('notes', []);      // [{id, kind: 'note'|'todo', text, done, t}]
 let at = load('notesAt', 0);

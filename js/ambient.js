@@ -6,6 +6,8 @@
 // strong gusts rattling the pane) and adds the terminal itself: a cooling fan, faint mains
 // hum, drive seeks when data comes in and relay clicks when the log prints.
 
+import * as drone from './drone.js?v=202612172257';
+
 let ctx = null;
 let out = null;
 let nodes = null;
@@ -14,6 +16,7 @@ let cond = null;
 let running = false;
 let mode = 'outside';
 let mix = false;
+let droneOn = true, droneVol = 3;
 
 function noiseBuffer(seconds, color) {
   const n = Math.floor(ctx.sampleRate * seconds);
@@ -47,6 +50,7 @@ function build() {
   lim.threshold.value = -10; lim.knee.value = 6; lim.ratio.value = 8; lim.attack.value = 0.005; lim.release.value = 0.3;
   out.connect(lim).connect(ctx.destination);
   const pink = noiseBuffer(4, 'pink'), brown = noiseBuffer(6, 'brown');
+  drone.build(ctx, out);
 
   // weather bus: wide open outside, a closed window inside
   const wall = ctx.createBiquadFilter(); wall.type = 'lowpass'; wall.frequency.value = 20000; wall.Q.value = 0.5;
@@ -343,6 +347,7 @@ export function start(audioCtx, volume) {
   out.gain.setTargetAtTime(gainFor(volume), ctx.currentTime, 4);    // slow fade in
   const c = cond;
   cond = null;
+  if (droneOn) drone.start(droneVol);
   if (c) update(c);                  // apply levels now; also schedules drops, crickets, thunder
   else schedule();
   gustTick();
@@ -354,6 +359,7 @@ export function stop(fadeSec = 4) {
   timers.forEach(clearTimeout);
   timers = [];
   out.gain.setTargetAtTime(0, ctx.currentTime, fadeSec / 3);
+  drone.stop(fadeSec);
 }
 
 // 'playback' plays with the silent switch on but stops other audio; 'ambient' mixes with
@@ -386,3 +392,10 @@ export function relay() { if (running && mode === 'inside') relayClick(); }
 const gainFor = v => [0, 0.3, 0.6, 1, 1.5, 2.2][Math.max(0, Math.min(5, v | 0))];
 export function setVolume(v) { if (running) out.gain.setTargetAtTime(gainFor(v), ctx.currentTime, 0.5); }
 export const isRunning = () => running;
+// the pad under the weather: on/off, level 1-5, and mood {storm, dawn} 0..1
+export function setDrone(on, vol) {
+  droneOn = !!on; droneVol = vol;
+  if (!running) return;
+  if (droneOn) drone.start(droneVol); else drone.stop(3);
+}
+export function droneMood(m) { drone.setMood(m); }

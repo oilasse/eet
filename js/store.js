@@ -46,7 +46,7 @@ settings.news = Object.assign({ feeds: FEED_PRESETS.map(f => ({ ...f })), ticker
 if (settings.timerWarn == null) settings.timerWarn = 15;
 if (!Array.isArray(settings.countdowns)) settings.countdowns = [];
 settings.chime = Object.assign({ on: false }, settings.chime || {});
-settings.ambient = Object.assign({ on: false, vol: 3, mode: 'outside', mix: false }, settings.ambient || {});
+settings.ambient = Object.assign({ on: false, vol: 3, mode: 'outside', mix: false, drone: true, droneVol: 3, sleep: 0 }, settings.ambient || {});
 settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});
 
 export function saveSettings() {

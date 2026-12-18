@@ -1,28 +1,28 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612171415';
-import { load, save, settings, saveSettings } from './store.js?v=202612171415';
-import * as api from './api.js?v=202612171415';
-import * as P from './panels.js?v=202612171415';
-import * as audio from './audio.js?v=202612171415';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612171415';
-import { Grid, Screen } from './grid.js?v=202612171415';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612171415';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612171415';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612171415';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612171415';
-import * as rsrc from './radarsrc.js?v=202612171415';
-import * as std from './radar.js?v=202612171415';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612171415';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612171415';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612171415';
-import * as ambient from './ambient.js?v=202612171415';
-import * as tk from './timekeep.js?v=202612171415';
-import * as wk from './work.js?v=202612171415';
-import * as nt from './notes.js?v=202612171415';
-import * as tools from './tools.js?v=202612171415';
-import * as wake from './wake.js?v=202612171415';
-import { shutter } from './shutter.js?v=202612171415';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612171415';
-import * as push from './push.js?v=202612171415';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612172257';
+import { load, save, settings, saveSettings } from './store.js?v=202612172257';
+import * as api from './api.js?v=202612172257';
+import * as P from './panels.js?v=202612172257';
+import * as audio from './audio.js?v=202612172257';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612172257';
+import { Grid, Screen } from './grid.js?v=202612172257';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612172257';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612172257';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612172257';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612172257';
+import * as rsrc from './radarsrc.js?v=202612172257';
+import * as std from './radar.js?v=202612172257';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612172257';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612172257';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612172257';
+import * as ambient from './ambient.js?v=202612172257';
+import * as tk from './timekeep.js?v=202612172257';
+import * as wk from './work.js?v=202612172257';
+import * as nt from './notes.js?v=202612172257';
+import * as tools from './tools.js?v=202612172257';
+import * as wake from './wake.js?v=202612172257';
+import { shutter } from './shutter.js?v=202612172257';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612172257';
+import * as push from './push.js?v=202612172257';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -1033,10 +1033,16 @@ function drawClock(G) {
   if (Date.now() < exitUntil) {
     const label = '[ EXIT CLOCK ]';
     const snd = `[ SOUND ${settings.ambient.on ? 'ON' : 'OFF'} ]`;
+    const sl = settings.ambient.sleep;
+    const left = sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60e3)) : 0;
+    const slp = `[ SLEEP ${sl ? (left ? `${left}m` : sl) : 'OFF'} ]`;
     const r = rows - (tick_ ? 4 : 2);
-    const c = Math.floor((cols - label.length - snd.length - 2) / 2);
+    const one = label.length + snd.length + slp.length + 4 <= cols - 2;
+    const c = Math.floor((cols - label.length - snd.length - (one ? slp.length + 2 : 0) - 2) / 2);
     G.put(r, c, label, 'inv', 'clockexit');
     G.put(r, c + label.length + 2, snd, settings.ambient.on ? 'inv' : 'hi', 'amb');
+    if (one) G.put(r, c + label.length + snd.length + 4, slp, sl ? 'inv' : 'hi', 'sleepcycle');
+    else G.put(r - 1, Math.floor((cols - slp.length) / 2), slp, sl ? 'inv' : 'hi', 'sleepcycle');
   } else if (needTap()) {
     const msg = 'TAP FOR SOUND';
     G.put(rows - (tick_ ? 4 : 2), Math.floor((cols - msg.length) / 2), msg, 'dim');
@@ -1555,13 +1561,44 @@ function ambientCond() {
     ltg: state.ltg?.nearest ? { nearest: Math.max(0.5, state.ltg.nearest.mi), count: state.ltg.count30 || 1 } : null,
   };
 }
+// Drone mood: darker with rain, storms and strong wind; brighter in the hour before sunrise.
+function droneMood() {
+  const c = ambientCond();
+  const storm = Math.max(c.rain, c.ltg ? 1 : 0, Math.max(0, Math.min(1, (c.windMph - 15) / 20)));
+  let dawn = 0;
+  if (state.loc) {
+    const now = Date.now();
+    let rise = sunTimes(state.loc.lat, state.loc.lon).rise;
+    if (rise && rise < now) rise = sunTimes(state.loc.lat, state.loc.lon, new Date(now + 86400e3)).rise;
+    if (rise) dawn = Math.max(0, Math.min(1, 1 - (rise - now) / 3600e3));
+  }
+  return { storm, dawn };
+}
+// Sleep timer: fade everything over two minutes, then stay quiet until SOUND is tapped or
+// the next sunset.
+let sleepAt = 0;
+function sleepNow() {
+  sleepAt = 0;
+  ambient.stop(120);
+  let set = state.loc ? sunTimes(state.loc.lat, state.loc.lon).set : 0;
+  if (!set || set < Date.now()) set = state.loc ? sunTimes(state.loc.lat, state.loc.lon, new Date(Date.now() + 86400e3)).set : Date.now() + 12 * 3600e3;
+  ambientHold = set;
+  log('Sleep timer: sound off');
+  draw();
+}
 function ambientTick() {
   const want = clockOn && settings.ambient.on && isNight() && !alarm && !takeoverAlerts.length && Date.now() > ambientHold;
   if (want) {
     ambient.update(ambientCond());
     ambient.setMode(settings.ambient.mode);
     ambient.setMix(settings.ambient.mix);
-    if (!ambient.isRunning()) ambient.start(audio.context(), settings.ambient.vol);
+    ambient.setDrone(settings.ambient.drone, settings.ambient.droneVol);
+    ambient.droneMood(droneMood());
+    if (!ambient.isRunning()) {
+      ambient.start(audio.context(), settings.ambient.vol);
+      sleepAt = settings.ambient.sleep ? Date.now() + settings.ambient.sleep * 60e3 : 0;
+    }
+    if (sleepAt && Date.now() >= sleepAt) return sleepNow();
     else if (ambient.stalled() && !document.hidden) ambient.resume();
   } else if (ambient.isRunning()) ambient.stop(clockOn ? 20 : 2);
 }
@@ -1702,7 +1739,17 @@ function act(a) {
   if (kind === 'workday') { state.workSel = state.workSel === arg ? null : arg; return invalidate(); }
   if (kind === 'workdone') { state.workSel = null; return invalidate(); }
   if (kind === 'workset' || kind === 'workoff' || kind === 'workadj') return workEdit(kind, arg);
-  if (kind === 'amb') { exitUntil = Date.now() + 5000; return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`); }
+  if (kind === 'amb') {
+    exitUntil = Date.now() + 5000;
+    // after the sleep timer, SOUND brings it back instead of turning it off
+    if (settings.ambient.on && ambientHold > Date.now()) { ambientHold = 0; audio.unlock(); ambientTick(); log('Night ambience back on'); return draw(); }
+    return exec(`AMBIENT ${settings.ambient.on ? 'OFF' : 'ON'}`);
+  }
+  if (kind === 'sleepcycle') {
+    exitUntil = Date.now() + 5000;
+    const order = [0, 30, 60, 90];
+    return exec(`SLEEP ${order[(order.indexOf(settings.ambient.sleep || 0) + 1) % order.length] || 'OFF'}`);
+  }
   if (kind === 'cell') {
     state.cellSel = state.cellSel === arg ? null : arg;
     applyCells();
@@ -2585,6 +2632,26 @@ function exec(raw) {
     return invalidate();
   }
   if (C === 'UPDATE' || C === 'RELOAD') { log('Checking for updates...'); checkUpdate(true); return; }
+  if (C === 'SLEEP') {
+    const n = A === 'OFF' || A === '0' ? 0 : +A;
+    if (![0, 30, 60, 90].includes(n) || (!A)) return log('Usage: SLEEP 30|60|90|OFF');
+    settings.ambient.sleep = n;
+    saveSettings();
+    sleepAt = n && ambient.isRunning() ? Date.now() + n * 60e3 : 0;
+    log(n ? `Sleep timer ${n} min: everything fades out over 2 minutes${ambient.isRunning() ? '' : ' (counts from when the sound starts)'}` : 'Sleep timer off');
+    return invalidate();
+  }
+  if (C === 'DRONE') {
+    const a = settings.ambient;
+    const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
+    if (A === 'ON' || A === 'OFF' || !A) a.drone = A ? A === 'ON' : !a.drone;
+    else if (m) a.droneVol = +m[1];
+    else return log('Usage: DRONE ON|OFF, DRONE VOL 1-5');
+    saveSettings();
+    ambient.setDrone(a.drone, a.droneVol);
+    log(`Drone ${a.drone ? `on, level ${a.droneVol} (under the night ambience)` : 'off'}`);
+    return invalidate();
+  }
   if (C === 'AMBIENT') {
     const a = settings.ambient;
     const m = /^VOL(?:UME)?\s+([1-5])$/.exec(A);
