@@ -109,7 +109,7 @@ On a desktop, typing anywhere goes to the command line, and the up and down arro
 
 ## Limits
 
-- **Not an official warning source.** Alerts only work while the page is open in a tab. Keep Wireless Emergency Alerts or a NOAA Weather Radio on.
+- **Not an official warning source.** In-page alarms only work while the page is open, and push notifications can be late or fail. Keep Wireless Emergency Alerts or a NOAA Weather Radio on.
 - Browsers block sound until you tap or press a key on the page. On iPhone, the ring/silent switch also mutes it.
 - US coverage only, since the NWS API covers the US and its territories.
 - Radar frames are 5 minutes apart and are labeled by age, not by exact scan time.
@@ -182,3 +182,7 @@ vendor/            Leaflet, topojson-client, DejaVu Sans Mono (subset)
 MIT for this project's code. Third-party components keep their own licenses. See [NOTICE.md](NOTICE.md).
 
 This is a fan project, not affiliated with or endorsed by Valve. It contains no Valve assets.
+
+## Tests
+
+`cd tests && npm install && npm test` checks that every file parses and is in the offline cache, the command and shift parsing, ride scores, the calculator, the push server (retries, reminders, notes backup) against a fake push service, and the app itself in Chrome with made-up weather at three screen sizes. They need Node 22 and Chrome. GitHub runs them on every push, and the push server only deploys if they pass. `tools/deploy.sh "message"` runs them before pushing.

@@ -1,8 +1,8 @@
 // Browser side of push notifications: subscribe through the service worker and keep the
 // server's copy of places and preferences in step with the app.
 
-import { PUSH_URL } from './config.js?v=202612212207';
-import { settings } from './store.js?v=202612212207';
+import { PUSH_URL } from './config.js?v=202612212235';
+import { settings } from './store.js?v=202612212235';
 
 export const serverUrl = () => (settings.pushServer || PUSH_URL || '').replace(/\/+$/, '');
 
@@ -36,6 +36,8 @@ async function registration() {
 
 export async function subscription() {
   if (!('serviceWorker' in navigator)) return null;
+  // `ready` never settles when no worker is registered, so ask first
+  if (!(await navigator.serviceWorker.getRegistration())) return null;
   return (await registration()).pushManager.getSubscription();
 }
 
