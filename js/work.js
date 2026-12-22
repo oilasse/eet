@@ -4,9 +4,9 @@
 // and the clock-out countdown. LEAVE times are repeating trip checks that only push when the
 // weather breaks your ride limits.
 
-import { settings, saveSettings } from './store.js?v=202612180213';
-import * as tk from './timekeep.js?v=202612180213';
-import { bearing, DEFAULT_LIMITS } from './ride.js?v=202612180213';
+import { settings, saveSettings } from './store.js?v=202612212142';
+import * as tk from './timekeep.js?v=202612212142';
+import { bearing, DEFAULT_LIMITS } from './ride.js?v=202612212142';
 
 export const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const pad = n => String(n).padStart(2, '0');
@@ -103,7 +103,7 @@ export function desired(home, now = Date.now()) {
     if (!place) return;
     const [H, M] = l.hm.split(':').map(Number);
     const t = (H * 60 + M - 30 + 1440) % 1440;
-    out[`lv${i}${l.hm.replace(':', '')}${l.days}`] = {
+    out[`lv${i}${l.hm.replace(':', '')}${l.days.replace(':', '')}`] = {
       kind: 'remind', text: l.label || 'Trip', repeat: { type: l.days === 'daily' ? 'daily' : l.days === 'weekdays' ? 'weekdays' : 'weekly', hm: hm(Math.floor(t / 60), t % 60), dow: l.days.startsWith('w:') ? +l.days.slice(2) : 0 },
       check: check(place, 30, r2 ? routeBearing(r2, !!l.back) : null, true, l.label || ''),
     };
@@ -113,24 +113,27 @@ export function desired(home, now = Date.now()) {
 
 const sig = it => JSON.stringify([it.text, it.at || null, it.repeat || null, it.check || null]);
 
-// Bring the server in line with the schedule. Returns {added, removed} or null without push.
+// Bring the server in line with the schedule, going by what the server really holds: anything
+// missing there is set again, anything left over from an old shift or leave check is cancelled.
+// Returns {added, removed} or null without push.
 export async function sync(home) {
+  if (!(await tk.sync())) return null;
   const w = work();
   const want = desired(home);
   const now = Date.now();
+  const have = new Set();
   let added = 0, removed = 0;
-  for (const [id, s] of Object.entries(w.synced)) {
-    if (!want[id] || sig(want[id]) !== s) {
-      await tk.cancel(id).catch(() => {});
-      delete w.synced[id];
-      removed++;
-    }
+  for (const x of tk.items.filter(y => tk.isManaged(y.id) && !y.local)) {
+    // an item whose time has passed is being sent (or retried) right now: leave it
+    if (want[x.id] || (!x.repeat && x.at <= now)) { have.add(x.id); continue; }
+    await tk.cancel(x.id);
+    removed++;
   }
+  for (const id of Object.keys(w.synced)) if (!want[id] || !have.has(id)) delete w.synced[id];
   for (const [id, it] of Object.entries(want)) {
     if (w.synced[id] === sig(it)) continue;
     if (!it.repeat && it.at <= now) continue;
-    const r = await tk.add(it.kind, { ...it, id, warn: 0 });
-    if (r.local) { await tk.cancel(id); return null; }      // no push on this device
+    await tk.add(it.kind, { ...it, id, warn: 0 });
     w.synced[id] = sig(it);
     added++;
   }

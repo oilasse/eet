@@ -1,7 +1,7 @@
 // ASCII art: sky icons, block-letter font, charts, compass, logo, dot matrix.
 // Everything here is printable 7-bit ASCII.
 
-import { seg } from './text.js?v=202612180213';
+import { seg } from './text.js?v=202612212142';
 
 const ICONS = {
   clearDay: [

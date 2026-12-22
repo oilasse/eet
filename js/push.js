@@ -1,8 +1,8 @@
 // Browser side of push notifications: subscribe through the service worker and keep the
 // server's copy of places and preferences in step with the app.
 
-import { PUSH_URL } from './config.js?v=202612180213';
-import { settings } from './store.js?v=202612180213';
+import { PUSH_URL } from './config.js?v=202612212142';
+import { settings } from './store.js?v=202612212142';
 
 export const serverUrl = () => (settings.pushServer || PUSH_URL || '').replace(/\/+$/, '');
 
@@ -81,6 +81,13 @@ export async function briefTest() {
 export async function remCall(path, body) {
   if (!serverUrl()) throw new Error('No push server');
   return post(path, body);
+}
+
+// what the server knows about this device: {registered, log, beat, queued, next, retrying}
+export async function health() {
+  const sub = await subscription();
+  if (!sub) return { subscribed: false };
+  return { subscribed: true, ...(await post('/health', { endpoint: sub.endpoint })) };
 }
 
 // headlines through the push server: {feeds:[{url, title, items:[{title, link, ts}], error}]}

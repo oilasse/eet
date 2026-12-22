@@ -1,21 +1,21 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612180213';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612180213';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612180213';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612180213';
-import { settings } from './store.js?v=202612180213';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612180213';
-import { outlookText } from './nowcast.js?v=202612180213';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612180213';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612180213';
-import * as push from './push.js?v=202612180213';
-import * as tk from './timekeep.js?v=202612180213';
-import * as wk from './work.js?v=202612180213';
-import * as nt from './notes.js?v=202612180213';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612180213';
-export { modelsPanel } from './models.js?v=202612180213';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612212142';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612212142';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612212142';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612212142';
+import { settings } from './store.js?v=202612212142';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612212142';
+import { outlookText } from './nowcast.js?v=202612212142';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612212142';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612212142';
+import * as push from './push.js?v=202612212142';
+import * as tk from './timekeep.js?v=202612212142';
+import * as wk from './work.js?v=202612212142';
+import * as nt from './notes.js?v=202612212142';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612212142';
+export { modelsPanel } from './models.js?v=202612212142';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -847,6 +847,7 @@ export function sys(state, w) {
   else {
     lines.push(...flow([btn('ON', 'cmd:PUSH ON', ps.on), btn('OFF', 'cmd:PUSH OFF', !ps.on), ...(ps.on ? [btn('TEST PUSH', 'cmd:PUSH TEST')] : [])], w));
     if (state.pushStatus) lines.push(...wrap(state.pushStatus, w, 'dim'));
+    if (ps.on) lines.push(...healthLines(state, w));
   }
   if (sup === 'ok' || ps.on) {
     lines.push(blank());
@@ -1047,6 +1048,27 @@ export function workPanel(state, w) {
   return out(lines);
 }
 
+// ---------------------------------------------------------------- push health (in SYS)
+function healthLines(state, w) {
+  const h = state.health;
+  const lines = [blank(), L(seg('Push health', 'mid'))];
+  if (!h) return [...lines, ...wrap(state.errors?.health ? 'Could not reach the push server.' : 'Checking...', w, 'dim')];
+  const row = (k, v, c) => lines.push(...flow([seg(k.padEnd(15), 'dim'), seg(v, c || 'hi')], w));
+  const log = [...(h.log || [])].reverse();
+  const late = h.beat && Date.now() - h.beat > 10 * 60e3;
+  const bad = !h.subscribed || !h.registered ? 'This device is not registered. Tap ON above to register it again.'
+    : late ? 'The server has stopped checking the weather. Warnings may not arrive.'
+      : h.retrying ? `${h.retrying} reminder${h.retrying === 1 ? '' : 's'} failed to send and ${h.retrying === 1 ? 'is' : 'are'} being tried again.`
+        : log[0] && !log[0].ok ? 'The last push failed.' : '';
+  if (bad) lines.push(...wrap(bad, w, 'inv')); else row('Status', 'OK');
+  if (h.beat) row('Weather check', ago(h.beat), late ? 'inv' : 'hi');
+  row('Reminders set', h.queued ? `${h.queued}, next ${whenText(h.next)}` : 'none');
+  if (!log.length) row('Recent pushes', 'none recorded yet', 'mid');
+  for (const x of log.slice(0, 5)) lines.push(...wrap(`${whenText(x.t).padEnd(9)} ${x.ok ? 'SENT  ' : 'FAILED'} ${ascii(x.title)}${x.why ? ` (${ascii(x.why)})` : ''}`, w, x.ok ? 'mid' : 'hi'));
+  lines.push(...wrap("SENT means Apple's push service accepted it. EET cannot see whether the phone showed it.", w, 'dim'));
+  return lines;
+}
+
 // ---------------------------------------------------------------- NOTES
 export function notesPanel(state, w) {
   const lines = [...head('Form EET-NOTE:', 'Notes and To-dos')];
@@ -1068,7 +1090,12 @@ export function notesPanel(state, w) {
   });
   lines.push(blank());
   if (nt.notes.some(n => n.kind === 'todo' && n.done)) lines.push(L(btn('CLEAR DONE', 'cmd:CLEAR DONE')));
-  lines.push(...wrap(`Tap a to-do to check it off. Open to-dos show on the clock.${push.support() === 'ok' ? ' Backed up to the push server.' : ' Turn on push to back these up.'}`, w, 'dim'));
+  lines.push(...wrap(`Tap a to-do to check it off. Open to-dos show on the clock.`, w, 'dim'));
+  if (nt.code) {
+    lines.push(blank());
+    lines.push(...flow([seg('Backup code', 'dim'), seg(nt.showCode(nt.code), 'hi')], w));
+    lines.push(...wrap(`${nt.backedUp ? `Last backed up ${ago(nt.backedUp)}. ` : ''}Keep this code somewhere outside EET. If the app or its data is deleted, NOTES RESTORE <code> brings your notes back. Anyone with the code can read them.`, w, 'dim'));
+  } else lines.push(...wrap('A backup code appears here after your first note. To bring back old notes: NOTES RESTORE <code>.', w, 'dim'));
   return out(lines);
 }
 
@@ -1218,6 +1245,7 @@ export function help(state, w) {
     ['TIME', 'Reminders, timers and countdowns'],
     ['TIME <city>', 'Time there; WORLD ADD <city>, WORLD REMOVE n'],
     ['NOTE <text>, TODO <text>', 'Notes and to-dos (NOTES tab)'],
+    ['NOTES CODE, NOTES RESTORE <code>', 'Backup code, and bringing notes back'],
     ['CLEAR DONE', 'Remove checked-off to-dos'],
     ['CALC 14*3.5, ANS', 'Calculator (+ - * / ^ % sqrt pi)'],
     ['CONVERT 30 km mi', 'Units; also 72F C, 5 ft 10 in cm'],

@@ -9,6 +9,10 @@
 //   /list     {dev}                     -> {items}
 //   /add      {dev, subscription, item} -> {item}
 //   /cancel   {dev, id}                 -> {ok}
+//   /health   {dev}                     -> {log, beat, queued, next, retrying}
+//   /note     {dev, title, ok, why}     a send made elsewhere in the worker (not public)
+//   /beat     {}                        the cron ran (not public)
+//   /notes-get, /notes-put  {dev}       notes backup; dev = hash of the backup code
 
 import { sendPush } from './webpush.js';
 import { omRideUrl, rideHours, hourAt, tripCheck, DEFAULT_LIMITS } from '../../js/ride.js';
@@ -80,11 +84,22 @@ export function cleanItem(it, now = Date.now()) {
   };
 }
 
-// When an item next needs attention: its warning, or its time.
+// The warning time of an item that still has one to send, or null.
+const warnTime = it => (it.warn && !it.warned && it.at - it.warn * 60e3 > it.made ? it.at - it.warn * 60e3 : null);
+
+// When an item next needs attention: its warning, its time, or the next try after a failed send.
 export function dueAt(it) {
-  if (it.warn && !it.warned && it.at - it.warn * 60e3 > it.made) return it.at - it.warn * 60e3;
-  return it.at;
+  const w = warnTime(it);
+  if (w != null) return Math.min(it.at, Math.max(w, it.retryAt || 0));
+  return Math.max(it.at, it.retryAt || 0);
 }
+
+// A failed send is tried again after 30 s, 1, 2, 5, 10 and then every 15 minutes, for up to
+// two hours (15 minutes for a leave check, which is useless once you have left).
+const RETRY = [30e3, 60e3, 120e3, 300e3, 600e3, 900e3];
+export function retryIn(tries) { return RETRY[Math.min(tries, RETRY.length - 1)]; }
+const giveUpAfter = it => (it.check?.onlyBad ? 15 * 60e3 : 2 * 3600e3);
+const LOG_MAX = 12;
 
 const fmtHM = (ms, tz) => new Date(ms).toLocaleTimeString('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' });
 const left = min => (min >= 60 ? `${Math.floor(min / 60)} hr${min % 60 ? ` ${min % 60} min` : ''}` : `${min} min`);
@@ -139,11 +154,36 @@ export class Reminders {
     else await this.state.storage.setAlarm(Math.max(Date.now() + 500, next));
   }
 
+  // recent sends to a device, for the push health lines in SYS
+  async note(dev, entry) {
+    const log = (await this.state.storage.get(`h:${dev}`)) || [];
+    log.push({ t: Date.now(), title: String(entry.title || '').slice(0, 60), ok: !!entry.ok, why: String(entry.why || '').slice(0, 120) });
+    await this.state.storage.put(`h:${dev}`, log.slice(-LOG_MAX));
+  }
+
   async fetch(req) {
     const url = new URL(req.url);
     const b = await req.json().catch(() => ({}));
+    if (url.pathname === '/beat') {                 // the two-minute weather check ran
+      await this.state.storage.put('beat', Date.now());
+      return Response.json({ ok: true });
+    }
     const dev = String(b.dev || '').replace(/[^\w]/g, '');
     if (!dev) return Response.json({ error: 'missing device' }, { status: 400 });
+    if (url.pathname === '/note') {
+      await this.note(dev, b);
+      return Response.json({ ok: true });
+    }
+    if (url.pathname === '/health') {
+      const items = await this.items(dev);
+      return Response.json({
+        log: (await this.state.storage.get(`h:${dev}`)) || [],
+        beat: (await this.state.storage.get('beat')) || 0,
+        queued: items.length,
+        next: items.length ? Math.min(...items.map(dueAt)) : 0,
+        retrying: items.filter(x => x.tries).length,
+      });
+    }
     if (url.pathname === '/list') {
       const items = (await this.items(dev)).sort((a, c) => a.at - c.at);
       return Response.json({ items });
@@ -186,33 +226,51 @@ export class Reminders {
     const now = Date.now();
     const all = await this.state.storage.list({ prefix: 'i:' });
     const due = [...all].filter(([, it]) => dueAt(it) <= now + 1000);
+    const gone = new Set();
     let vapid = null;
     for (const [key, it] of due) {
       const dev = key.split(':')[1];
+      if (gone.has(dev)) continue;
       const sub = await this.state.storage.get(`d:${dev}`);
-      const warning = it.warn && !it.warned && dueAt(it) < it.at;
-      if (sub && now - dueAt(it) < 6 * 3600e3) {
-        vapid = vapid || await this.env.SUBS.get('vapid', 'json');
+      const warning = warnTime(it) != null && now + 1000 < it.at;
+      let msg = payload(it, warning), fail = '';
+      if (sub && now - it.at < 6 * 3600e3) {
         try {
-          let msg = payload(it, warning);
+          vapid = vapid || await this.env.SUBS.get('vapid', 'json');
+          if (!vapid) throw new Error('no server key');
           if (it.check && !warning) {
             let w = null;
-            try { w = await tripWeather(it); } catch { /* send without the weather */ }
-            msg = tripPayload(it, w);
+            try { w = await tripWeather(it); } catch { /* below */ }
+            if (!w && it.check.onlyBad) throw new Error('no forecast');
+            msg = tripPayload(it, w);               // null: a leave check with nothing wrong
           }
-          const status = vapid && msg ? await sendPush(sub, msg, vapid, SUBJECT, { urgency: 'high' }) : 0;
-          if (status === 404 || status === 410) {
-            // the device unsubscribed: drop everything of its
-            const mine = [...all.keys()].filter(k => k.startsWith(`i:${dev}:`));
-            await this.state.storage.delete([...mine, `d:${dev}`]);
-            continue;
+          if (msg) {
+            const status = await sendPush(sub, msg, vapid, SUBJECT, { urgency: 'high' });
+            if (status === 404 || status === 410) {
+              // the device unsubscribed: drop everything of its
+              gone.add(dev);
+              await this.state.storage.delete([...[...all.keys()].filter(x => x.startsWith(`i:${dev}:`)), `d:${dev}`, `h:${dev}`]);
+              continue;
+            }
+            if (!(status >= 200 && status < 300)) fail = `push service ${status}`;
           }
-        } catch { /* one failed send shouldn't stop the rest */ }
+        } catch (e) { fail = String(e.message || e) || 'send failed'; }
       }
-      if (warning) await this.state.storage.put(key, { ...it, warned: true });
+      // cancelled or changed while the send was under way: leave it alone
+      const cur = await this.state.storage.get(key);
+      if (!cur || cur.at !== it.at || cur.made !== it.made) continue;
+      if (fail) {
+        const tries = (it.tries || 0) + 1;
+        const retryAt = Date.now() + retryIn(tries - 1);
+        const again = warning || retryAt - it.at < giveUpAfter(it);
+        await this.note(dev, { title: msg?.title === 'Reminder' ? msg.body : msg?.title || it.text, ok: false, why: again ? `${fail}, trying again` : `${fail}, gave up` });
+        if (again) { await this.state.storage.put(key, { ...it, tries, retryAt }); continue; }
+      } else if (sub && msg) await this.note(dev, { title: msg.title === 'Reminder' ? msg.body : msg.title, ok: true });
+      const { tries: _t, retryAt: _r, ...rest } = it;
+      if (warning) await this.state.storage.put(key, { ...rest, warned: true });
       else if (it.repeat) {
         const at = nextRepeat(it.repeat, it.tz, Math.max(now, it.at));
-        if (at) await this.state.storage.put(key, { ...it, at, warned: false });
+        if (at) await this.state.storage.put(key, { ...rest, at, warned: false });
         else await this.state.storage.delete(key);
       } else await this.state.storage.delete(key);
     }

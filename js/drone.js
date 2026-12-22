@@ -337,7 +337,7 @@ function pulse() {
 }
 
 export const SYSTEMS = [
-  { name: 'PAD DRIFT', make: padDrift, trim: 1 },
+  { name: 'PAD DRIFT', make: padDrift, trim: 0.5 },
   { name: 'TAPE LOOPS', make: tapeLoops, trim: 4.5 },
   { name: 'RADIO STATIC', make: radioStatic, trim: 3.6 },
   { name: 'GRANULAR CLOUD', make: granularCloud, trim: 5.5 },

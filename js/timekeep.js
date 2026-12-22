@@ -3,8 +3,8 @@
 // local copy for display (and for ringing timers while EET is open) and syncs with the server.
 // Countdowns are local only.
 
-import { load, save, settings } from './store.js?v=202612180213';
-import * as push from './push.js?v=202612180213';
+import { load, save, settings } from './store.js?v=202612212142';
+import * as push from './push.js?v=202612212142';
 
 export const DOWS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const DOW_ALIASES = { SUNDAY: 0, MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4, FRIDAY: 5, SATURDAY: 6, TUES: 2, WEDS: 3, THUR: 4, THURS: 4 };
@@ -168,19 +168,32 @@ export async function add(kind, p) {
   return it;
 }
 
+// Throws when the server can't be told, so the item stays listed and can be tried again.
 export async function cancel(id) {
   const s = await sub();
   const it = items.find(x => x.id === id);
-  if (s && it && !it.local) await push.remCall('/rem/cancel', { endpoint: s.endpoint, id }).catch(() => {});
+  if (s && !it?.local) await push.remCall('/rem/cancel', { endpoint: s.endpoint, id });
   items = items.filter(x => x.id !== id);
   persist();
 }
 
-// pull the server's list (repeats advance and fired items leave there)
+export const isManaged = id => /^(wk|lv)/.test(id);     // made from shifts and leave checks (work.js)
+
+// Pull the server's list (repeats advance and fired items leave there). The server files items
+// under the push subscription, so when that has changed since last time (push turned off and
+// on, or renewed by iOS) the phone's own reminders are sent up again first.
 export async function sync() {
   const s = await sub();
   if (!s) return false;
+  const last = load('remsEp', '');
+  if (last && last !== s.endpoint) {
+    for (const it of items) {
+      if (it.local || isManaged(it.id) || (!it.repeat && it.at <= Date.now())) continue;
+      await push.remCall('/rem/add', { subscription: s.toJSON(), item: it });
+    }
+  }
   const r = await push.remCall('/rem/list', { endpoint: s.endpoint });
+  if (last !== s.endpoint) save('remsEp', s.endpoint);
   const local = items.filter(x => x.local && x.at > Date.now() - 60e3);
   items = [...(r.items || []), ...local].sort((a, b) => a.at - b.at);
   persist();

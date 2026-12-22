@@ -1,28 +1,28 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612180213';
-import { load, save, settings, saveSettings } from './store.js?v=202612180213';
-import * as api from './api.js?v=202612180213';
-import * as P from './panels.js?v=202612180213';
-import * as audio from './audio.js?v=202612180213';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612180213';
-import { Grid, Screen } from './grid.js?v=202612180213';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612180213';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612180213';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612180213';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612180213';
-import * as rsrc from './radarsrc.js?v=202612180213';
-import * as std from './radar.js?v=202612180213';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612180213';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612180213';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612180213';
-import * as ambient from './ambient.js?v=202612180213';
-import * as tk from './timekeep.js?v=202612180213';
-import * as wk from './work.js?v=202612180213';
-import * as nt from './notes.js?v=202612180213';
-import * as tools from './tools.js?v=202612180213';
-import * as wake from './wake.js?v=202612180213';
-import { shutter } from './shutter.js?v=202612180213';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612180213';
-import * as push from './push.js?v=202612180213';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612212142';
+import { load, save, settings, saveSettings } from './store.js?v=202612212142';
+import * as api from './api.js?v=202612212142';
+import * as P from './panels.js?v=202612212142';
+import * as audio from './audio.js?v=202612212142';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612212142';
+import { Grid, Screen } from './grid.js?v=202612212142';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612212142';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612212142';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612212142';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612212142';
+import * as rsrc from './radarsrc.js?v=202612212142';
+import * as std from './radar.js?v=202612212142';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612212142';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612212142';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612212142';
+import * as ambient from './ambient.js?v=202612212142';
+import * as tk from './timekeep.js?v=202612212142';
+import * as wk from './work.js?v=202612212142';
+import * as nt from './notes.js?v=202612212142';
+import * as tools from './tools.js?v=202612212142';
+import * as wake from './wake.js?v=202612212142';
+import { shutter } from './shutter.js?v=202612212142';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612212142';
+import * as push from './push.js?v=202612212142';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -57,7 +57,7 @@ const TABS = [
   ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
   ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['work', 'WORK', 'WORK'], ['ride', 'RIDE', 'RIDE'], ['notes', 'NOTES', 'NOTE'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
 ];
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3, health: 60e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -1319,7 +1319,7 @@ function openRemCard(q) {
 const timerLines = () => tk.items.filter(t => t.kind === 'timer' && t.at > Date.now()).slice(0, 2)
   .map(t => `${(t.text || 'TIMER').toUpperCase()} ${tk.remaining(t.at)}`);
 setInterval(timeTick, 1000);
-setTimeout(() => { if (Object.keys(wk.work().shifts).length || wk.leaves().length) workSync(true); }, 6000);
+setTimeout(() => { if (push.support() === 'ok') workSync(true); }, 6000);
 setTimeout(() => { nt.restore().then(r => { if (r) { log('Notes restored from backup'); invalidate(); } }).catch(() => {}); }, 7000);
 
 async function remindCommand(kind, arg) {
@@ -1524,6 +1524,18 @@ async function findZone(name) {
   if (!p?.timezone) return null;
   return { name: p.name, tz: p.timezone, where: [p.admin1, p.country].filter(Boolean).join(', ') };
 }
+async function notesCommand(arg, A) {
+  if (A === 'CODE') {
+    if (!nt.code) await nt.backup().catch(() => {});
+    return log(nt.code ? `Notes backup code: ${nt.showCode(nt.code)}` : 'No backup yet');
+  }
+  if (A === 'RESTORE') return log('Usage: NOTES RESTORE <backup code>');
+  try {
+    const n = await nt.restoreFrom(arg.replace(/^restore\s+/i, ''));
+    log(`Restored ${n} note${n === 1 ? '' : 's'}`);
+  } catch (e) { log(`Could not restore: ${e.message}`); }
+  show('notes');
+}
 async function worldCommand(C, arg, A) {
   const wc = settings.worldClocks || (settings.worldClocks = []);
   if (C === 'TIME') {
@@ -1655,6 +1667,7 @@ function show(panel) {
   state.panel = panel;
   if (panel === 'time') tk.sync().then(ok => { if (ok) invalidate(); }).catch(() => {});
   if (panel === 'news') tick();
+  if (panel === 'sys') { state.updated.health = 0; tick(); }
   if (panel === 'radar') { centerRadarOnce(); tick(); }
   if (panel === 'meteo' || panel === 'models' || panel === 'brief') tick();
   draw();
@@ -1732,7 +1745,7 @@ function act(a) {
   if (kind === 'clockexit') return setClock(false);
   if (kind === 'alarmsnooze') return snoozeAlarm();
   if (kind === 'alarmdismiss') return dismissAlarm();
-  if (kind === 'remcancel') { tk.cancel(arg).then(() => { log('Cancelled'); invalidate(); }); return; }
+  if (kind === 'remcancel') { tk.cancel(arg).then(() => { log('Cancelled'); invalidate(); }).catch(e => log(`Could not cancel: ${e.message}`)); return; }
   if (kind === 'remsnooze') return snoozeCard();
   if (kind === 'remdone') { state.remCard = null; return invalidate(); }
   if (kind === 'timerstop') return stopTimerRing();
@@ -1966,6 +1979,7 @@ const jobs = {
     state.news = urls.length ? await push.news(urls) : { feeds: [] };
   },
   async remSync() { await tk.sync(); },
+  async health() { state.health = await push.health(); },
   async ride() { state.ride = await api.getRide(state.loc.lat, state.loc.lon); },
   async air() { state.air = await api.getAir(state.loc.lat, state.loc.lon); },
   async rainEst() { state.rainEst = await api.getRainEstimate(state.loc.lat, state.loc.lon); },
@@ -2169,6 +2183,9 @@ async function pushCommand(A, arg) {
       saveSettings();
       state.pushStatus = `Push on. Watching ${r.places} place(s).`;
       log('Push notifications on');
+      state.updated.health = 0;
+      workSync(true);                      // reminders go to the new subscription
+      tick();
     } catch (e) {
       state.pushStatus = `Could not turn on push: ${e.message}`;
       log(state.pushStatus);
@@ -2185,6 +2202,8 @@ async function pushCommand(A, arg) {
   }
   if (A === 'TEST') {
     try { const r = await push.test(); log(r.ok ? 'Test push sent' : `Test push failed (${r.status}${r.reason ? `: ${r.reason}` : ''})`); } catch (e) { log(`Test push failed: ${e.message}`); }
+    state.updated.health = 0;
+    tick();
     return;
   }
   let m = /^AQI\s+(51|101|151|201)$/.exec(A);
@@ -2314,6 +2333,7 @@ async function tick(force = false) {
     if (key === 'rainEst' && !clockOn) continue;
     if (key === 'news' && !(state.panel === 'news' || (clockOn && settings.news.ticker)) ) continue;
     if (key === 'remSync' && push.support() !== 'ok') continue;
+    if (key === 'health' && !(state.panel === 'sys' && settings.push.on && push.support() === 'ok')) continue;
     if (key === 'ride' && !(clockOn || ['now', 'ride', 'brief', 'work'].includes(state.panel))) continue;
     if (key === 'air' && !(clockOn || ['now', 'brief'].includes(state.panel))) continue;
     if (key === 'mcompare' && !(state.panel === 'models' && state.models.view === 'compare')) continue;
@@ -2589,6 +2609,7 @@ function exec(raw) {
     log(`${C === 'TODO' ? 'To-do' : 'Note'} saved`);
     return invalidate();
   }
+  if (C === 'NOTES' && (A === 'CODE' || /^RESTORE\b/.test(A))) return notesCommand(arg, A);
   if (C === 'NOTES' || C === 'TODOS') return show('notes');
   if (C === 'CLEAR' && A === 'DONE') { log(`Cleared ${nt.clearDone()} done to-do(s)`); return invalidate(); }
   if (C === 'CALC' || C === '=') {

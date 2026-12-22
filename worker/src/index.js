@@ -189,6 +189,13 @@ export function precipSoon(m, now = Date.now()) {
   return wetNow ? { wetNow: true } : anySoon ? { later: true } : { dry: true };
 }
 
+// ------------------------------------------------------------------ reminders object
+const remStub = env => (env.REM ? env.REM.get(env.REM.idFromName('rem')) : null);
+async function remNote(env, dev, entry) {
+  try { await remStub(env)?.fetch('https://do/note', { method: 'POST', body: JSON.stringify({ dev, ...entry }) }); } catch { /* health only */ }
+}
+const REM_PUBLIC = ['/list', '/add', '/cancel', '/notes-get'];
+
 // ------------------------------------------------------------------ cron
 export async function runChecks(env, now = Date.now()) {
   const vapid = await getVapid(env);
@@ -249,9 +256,16 @@ export async function runChecks(env, now = Date.now()) {
     const quiet = inQuiet(rec, now);
     const types = rec.types || {};
     const send = async payload => {
-      const status = await sendPush(rec.subscription, payload, vapid, SUBJECT, { urgency: 'high', topic: payload.tag });
+      let status = 0, why = '';
+      try { status = await sendPush(rec.subscription, payload, vapid, SUBJECT, { urgency: 'high', topic: payload.tag }); } catch (e) { why = e.message; }
       if (status === 404 || status === 410) throw Object.assign(new Error('gone'), { gone: true });
-      sent++;
+      const ok = status >= 200 && status < 300;
+      // a busy or unreachable push service: stop here so nothing is marked sent; the next run
+      // (two minutes) tries again. Other refusals would fail every time, so they are not repeated.
+      const retry = !status || status === 429 || status >= 500;
+      await remNote(env, key.slice(4), { title: payload.title, ok, why: ok ? '' : `${why || `push service ${status}`}${retry ? ', trying again' : ''}` });
+      if (retry) throw new Error(why || `push service ${status}`);
+      if (ok) sent++;
       return status;
     };
     try {
@@ -339,7 +353,6 @@ export async function runChecks(env, now = Date.now()) {
             const tonight = hrs.filter(x => x.t >= now && x.t < now + 18 * 3600e3);
             const low = Math.min(...tonight.map(x => x.tempF));
             const below = tonight.filter(x => x.tempF <= 32).length;
-            rec.freezeDay = lt.date; changed = true;
             if (low <= 32) {
               const hard = low <= 28;
               const lowAt = tonight.find(x => x.tempF === low);
@@ -350,6 +363,7 @@ export async function runChecks(env, now = Date.now()) {
               });
               if (hard) rec.dripDay = lt.date;
             }
+            rec.freezeDay = lt.date; changed = true;
           } catch (e) { if (e.gone) throw e; }
         }
         if (types.freeze !== false && lt.h === 22 && rec.dripDay === lt.date && rec.dripSent !== lt.date) {
@@ -373,6 +387,7 @@ export async function runChecks(env, now = Date.now()) {
     }
     if (changed) await env.SUBS.put(key, JSON.stringify(rec));
   }
+  try { await remStub(env)?.fetch('https://do/beat', { method: 'POST', body: '{}' }); } catch { /* health only */ }
   return { subs: records.length, places: list.length, sent };
 }
 
@@ -428,15 +443,29 @@ export default {
       }
       if (req.method !== 'POST') return json({ error: 'not found' }, 404, headers);
       const body = await req.json().catch(() => ({}));
+      // notes backup, filed under a code that the phone makes and shows, so it can be reached
+      // again from a fresh install
+      if (url.pathname === '/notes/get' || url.pathname === '/notes/put') {
+        if (!env.REM) return json({ error: 'backup not configured' }, 503, headers);
+        const code = String(body.code || '');
+        if (!/^[A-HJ-NP-Z2-9]{16}$/.test(code)) return json({ error: 'bad backup code' }, 400, headers);
+        const r = await remStub(env).fetch(`https://do/notes-${url.pathname.slice(7)}`, { method: 'POST', body: JSON.stringify({ dev: await sha(`notes:${code}`), notes: body.notes, at: body.at }) });
+        return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
       const endpoint = body.subscription?.endpoint || body.endpoint;
       if (!endpoint || !/^https:\/\//.test(endpoint)) return json({ error: 'missing subscription' }, 400, headers);
       const dev = await sha(endpoint);
       const key = `sub:${dev}`;
       if (url.pathname.startsWith('/rem/')) {
         if (!env.REM) return json({ error: 'reminders not configured' }, 503, headers);
-        const stub = env.REM.get(env.REM.idFromName('rem'));
-        const r = await stub.fetch(`https://do/${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev, subscription: body.subscription, item: body.item, id: body.id, notes: body.notes, at: body.at }) });
+        if (!REM_PUBLIC.includes(url.pathname.slice(4))) return json({ error: 'not found' }, 404, headers);
+        const r = await remStub(env).fetch(`https://do/${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev, subscription: body.subscription, item: body.item, id: body.id, notes: body.notes, at: body.at }) });
         return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
+      if (url.pathname === '/health') {
+        const rec = await env.SUBS.get(key, 'json');
+        const r = env.REM ? await (await remStub(env).fetch('https://do/health', { method: 'POST', body: JSON.stringify({ dev }) })).json() : {};
+        return json({ registered: !!rec, places: rec?.places?.length || 0, ...r }, 200, headers);
       }
       if (url.pathname === '/subscribe') {
         const s = body.subscription;
@@ -477,6 +506,7 @@ export default {
         const msg = await briefPush(rec, env);
         const status = await sendPush(rec.subscription, msg, await getVapid(env), SUBJECT, { urgency: 'normal', topic: 'brief' });
         await env.SUBS.put(key, JSON.stringify(rec));          // keeps the cached NWS point lookup
+        await remNote(env, dev, { title: msg.title, ok: status < 300, why: status < 300 ? '' : `push service ${status}` });
         return json({ ok: status < 300, status, reason: sendPush.lastReason, body: msg.body }, 200, headers);
       }
       if (url.pathname === '/unsubscribe') {
@@ -487,6 +517,7 @@ export default {
         const rec = await env.SUBS.get(key, 'json');
         if (!rec) return json({ error: 'not subscribed' }, 404, headers);
         const status = await sendPush(rec.subscription, { title: 'EET test', body: `Push is working. Watching ${rec.places.length} place(s).`, tag: 'test' }, await getVapid(env), SUBJECT, { urgency: 'normal' });
+        await remNote(env, dev, { title: 'EET test', ok: status < 300, why: status < 300 ? '' : `push service ${status}` });
         return json({ ok: status < 300, status, reason: sendPush.lastReason }, 200, headers);
       }
       return json({ error: 'not found' }, 404, headers);
