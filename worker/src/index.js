@@ -10,9 +10,11 @@
 //        GET /lightning.bin  all flashes of the last 15 minutes (for the radar)
 //        GET /cells          NEXRAD storm-cell tracking, passed through from IEM
 //        GET /news?u=&u=     headlines from RSS/Atom feeds (cached 10 minutes)
+//        GET /nowcast        when the radar nowcast last ran, and whether it worked
 //        POST /rem/list|add|cancel   reminders and timers, kept by the Reminders Durable Object
-// Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 10 minutes,
-//        check 15-minute model precipitation for "rain/snow soon"; once a day at each
+// Cron:  every 2 minutes, check NWS alerts for every subscribed place; every 6 minutes,
+//        nowcast rain at each place from radar (radar.js), falling back to the 15-minute model
+//        when radar can't be read, for "rain/snow soon"; once a day at each
 //        subscription's chosen time, send the morning brief.
 //
 // Storage (KV namespace bound as SUBS): "vapid" holds the server's own key pair, created on
@@ -22,6 +24,8 @@ import { generateVapid, sendPush } from './webpush.js';
 import { national, briefDue, briefPush } from './brief.js';
 export { Lightning } from './lightning.js';
 export { Reminders } from './reminders.js';
+export { Radar } from './radar.js';
+import { outlookText } from '../../js/nowcore.js';
 import { news } from './news.js';
 import { omRideUrl, rideHours, omAirUrl, airHours, airSummary, aqiCat } from '../../js/ride.js';
 import { CELLS_URL, parseCells, nearPasses, passText } from '../../js/cells.js';
@@ -189,6 +193,23 @@ export function precipSoon(m, now = Date.now()) {
   return wetNow ? { wetNow: true } : anySoon ? { later: true } : { dry: true };
 }
 
+// The push for a radar outlook, or null. The bar is a 40% chance within 45 minutes: on nine test
+// storms, about 7 to 9 in 10 such pushes were followed by rain, typically 24 minutes later.
+export function rainPush(o, name, snow = false) {
+  if (!o || o.wet || !o.start || o.start.p < 0.4 || o.start.hi > 45) return null;
+  let text = outlookText(o);
+  if (snow) text = text.replace(/^Heavy rain/, 'Heavy snow').replace(/^Rain/, 'Snow');
+  const [head, ...rest] = text.split(', ');
+  const chance = `${rest.pop()} chance`;
+  const trend = rest.join(', ');
+  return { title: `${head} - ${name}`, body: `${chance}${trend ? `, ${trend}` : ''}. From radar.` };
+}
+async function radarOutlooks(env, points) {
+  if (!env.RADAR) return [];
+  const r = await env.RADAR.get(env.RADAR.idFromName('conus')).fetch('https://do/outlook', { method: 'POST', body: JSON.stringify({ points }) });
+  return r.ok ? (await r.json()).outlooks : [];
+}
+
 // ------------------------------------------------------------------ reminders object
 const remStub = env => (env.REM ? env.REM.get(env.REM.idFromName('rem')) : null);
 async function remNote(env, dev, entry) {
@@ -216,9 +237,15 @@ export async function runChecks(env, now = Date.now()) {
 
   const alerts = new Map();
   await Promise.all(list.map(async p => { try { alerts.set(pkey(p), await nwsAlerts(p)); } catch { /* try next run */ } }));
-  const doPrecip = Math.floor(now / 60e3) % 10 < 2 && records.some(({ rec }) => rec.types?.precip);
+  // minutes 4, 10, 16... : clear of the half hours, when air quality is checked
+  const doPrecip = Math.floor(now / 60e3) % 6 >= 4 && records.some(({ rec }) => rec.types?.precip);
   const precip = new Map();
   if (doPrecip) await Promise.all(list.map(async p => { try { precip.set(pkey(p), await soonPrecip(p)); } catch { /* skip */ } }));
+  const rain = new Map();
+  if (doPrecip) {
+    const model = p => { const m = precip.get(pkey(p)); return m?.time ? m.time.map((t, i) => ({ t: t * 1000 - 15 * 60e3, mm: m.precipitation?.[i] ?? 0 })) : null; };
+    try { (await radarOutlooks(env, list.map(p => ({ lat: p.lat, lon: p.lon, model: model(p) })))).forEach((o, i) => { if (o) rain.set(pkey(list[i]), o); }); } catch { /* the model alone, below */ }
+  }
 
   // strong cells headed for a place (every 4 minutes; the cell data updates about every 5)
   let cells = null;
@@ -323,13 +350,20 @@ export async function runChecks(env, now = Date.now()) {
           }
         }
         if (doPrecip && types.precip && !quiet) {
-          const s = precipSoon(precip.get(k), now);
-          if (s && s.kind && !rec.wet[k]) {
-            await send({ title: `${s.kind} likely in ~${s.minutes} min - ${place.name}`, body: 'From 15-minute model forecast', tag: `precip-${k}` });
-            rec.wet[k] = now; changed = true;
-          } else if (s && s.dry && rec.wet[k]) {
-            delete rec.wet[k]; changed = true;                // re-arm once it has been dry for a while
+          // rec.wet[k]: when it last rained or was about to; no new push until an hour after
+          const s = precipSoon(precip.get(k), now), o = rain.get(k);
+          let msg = null, wet, dry;
+          if (o) {
+            const snow = (precip.get(k)?.snowfall || []).slice(0, 6).some(v => (v ?? 0) > 0.05);
+            msg = rainPush(o, place.name, snow);
+            wet = o.wet || !!msg; dry = !o.wet && !o.start;
+          } else if (s) {                                      // no radar: the model alone
+            if (s.kind) msg = { title: `${s.kind} likely in ~${s.minutes} min - ${place.name}`, body: 'From the 15-minute model forecast (no radar)' };
+            wet = !!s.kind || !!s.wetNow; dry = !!s.dry;
           }
+          if (msg && !rec.wet[k]) await send({ ...msg, tag: `precip-${k}` });
+          if (wet && !(now - rec.wet[k] < 20 * 60e3)) { rec.wet[k] = now; changed = true; }
+          else if (dry && rec.wet[k] && now - rec.wet[k] > 60 * 60e3) { delete rec.wet[k]; changed = true; }
         }
       }
       // morning brief (not in precipitation runs, to stay under the per-run request limit)
@@ -435,6 +469,10 @@ export default {
       if (url.pathname === '/cells' && req.method === 'GET') {
         return json(await getCellsJSON(), 200, { ...headers, 'Cache-Control': 'public, max-age=60' });
       }
+      if (url.pathname === '/nowcast' && req.method === 'GET') {
+        if (!env.RADAR) return json({ error: 'nowcast not configured' }, 503, headers);
+        return json(await (await env.RADAR.get(env.RADAR.idFromName('conus')).fetch('https://do/status')).json(), 200, headers);
+      }
       if (url.pathname === '/news' && req.method === 'GET') {
         return json(await news(url.searchParams.getAll('u'), ctx), 200, { ...headers, 'Cache-Control': 'public, max-age=300' });
       }
@@ -465,7 +503,8 @@ export default {
       if (url.pathname === '/health') {
         const rec = await env.SUBS.get(key, 'json');
         const r = env.REM ? await (await remStub(env).fetch('https://do/health', { method: 'POST', body: JSON.stringify({ dev }) })).json() : {};
-        return json({ registered: !!rec, places: rec?.places?.length || 0, ...r }, 200, headers);
+        const rain = env.RADAR ? await env.RADAR.get(env.RADAR.idFromName('conus')).fetch('https://do/status').then(q => q.json()).catch(() => null) : null;
+        return json({ registered: !!rec, places: rec?.places?.length || 0, rain, ...r }, 200, headers);
       }
       if (url.pathname === '/subscribe') {
         const s = body.subscription;

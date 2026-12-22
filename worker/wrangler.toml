@@ -24,6 +24,11 @@ class_name = "Lightning"
 name = "REM"
 class_name = "Reminders"
 
+# Rain nowcast: reads the national radar tiles for each place, keeps the last half hour of them.
+[[durable_objects.bindings]]
+name = "RADAR"
+class_name = "Radar"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Lightning"]
@@ -31,3 +36,7 @@ new_sqlite_classes = ["Lightning"]
 [[migrations]]
 tag = "v2"
 new_sqlite_classes = ["Reminders"]
+
+[[migrations]]
+tag = "v3"
+new_sqlite_classes = ["Radar"]

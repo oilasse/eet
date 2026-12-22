@@ -19,7 +19,7 @@ export function fakeLocalStorage(init = {}) {
 // Durable Object storage
 export class Storage {
   m = new Map(); alarm = null;
-  async list({ prefix }) { return new Map([...this.m].filter(([k]) => k.startsWith(prefix)).map(([k, v]) => [k, structuredClone(v)])); }
+  async list({ prefix, end }) { return new Map([...this.m].filter(([k]) => k.startsWith(prefix) && (!end || k < end)).map(([k, v]) => [k, structuredClone(v)])); }
   async get(k) { return structuredClone(this.m.get(k)); }
   async put(k, v) { for (const [a, b] of typeof k === 'object' ? Object.entries(k) : [[k, v]]) this.m.set(a, structuredClone(b)); }
   async delete(k) { for (const x of [].concat(k)) this.m.delete(x); }
