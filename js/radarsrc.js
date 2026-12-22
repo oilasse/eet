@@ -6,7 +6,7 @@
 //   N0S     single-site storm-relative velocity
 // Archive: IEM keeps the composite and single-site images; radar.py lists the scan times.
 
-import { OFFSETS } from './asciiradar.js?v=202612212235';
+import { OFFSETS } from './asciiradar.js?v=202612220157';
 
 const IEM = 'https://mesonet.agron.iastate.edu';
 export const PRODUCTS = ['MOSAIC', 'N0B', 'N0S'];
@@ -21,9 +21,9 @@ export const src = {
   archive: null,         // {layers, times, lo, hi, at}
 };
 
-const mosaicLayer = off => (off ? `nexrad-n0q-900913-m${String(off).padStart(2, '0')}m` : 'nexrad-n0q-900913');
+export const mosaicLayer = off => (off ? `nexrad-n0q-900913-m${String(off).padStart(2, '0')}m` : 'nexrad-n0q-900913');
 const stampOf = ms => new Date(ms).toISOString().replace(/[-:T]/g, '').slice(0, 12);
-const ridge = (site, prod, ms) => `ridge::${site}-${prod}-${ms ? stampOf(ms) : '0'}`;
+export const ridge = (site, prod, ms) => `ridge::${site}-${prod}-${ms ? stampOf(ms) : '0'}`;
 
 export const decoder = () => (src.product === 'N0S' ? 'vel' : 'refl');
 export const isLiveMosaic = () => src.product === 'MOSAIC' && !src.archive;
@@ -36,7 +36,7 @@ export function frames() {
   return src.site ? [{ layer: ridge(src.site, src.product, 0), time: null }] : [];
 }
 
-async function listScans(radar, product, start, end) {
+export async function listScans(radar, product, start, end) {
   const q = new URLSearchParams({ operation: 'list', radar, product, start: new Date(start).toISOString().slice(0, 19) + 'Z', end: new Date(end).toISOString().slice(0, 19) + 'Z' });
   const r = await fetch(`${IEM}/json/radar.py?${q}`);
   if (!r.ok) throw new Error(`radar list ${r.status}`);

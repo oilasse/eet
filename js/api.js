@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612212235';
+import { sleep } from './util.js?v=202612220157';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -22,11 +22,11 @@ export class HttpError extends Error {
 }
 
 export async function getRide(lat, lon) {
-  const { omRideUrl, rideHours } = await import('./ride.js?v=202612212235');
+  const { omRideUrl, rideHours } = await import('./ride.js?v=202612220157');
   return { hours: rideHours(await getJSON(omRideUrl(lat, lon, 2))) };
 }
 export async function getAir(lat, lon) {
-  const { omAirUrl, airHours } = await import('./ride.js?v=202612212235');
+  const { omAirUrl, airHours } = await import('./ride.js?v=202612220157');
   return { hours: airHours(await getJSON(omAirUrl(lat, lon))) };
 }
 
@@ -392,6 +392,14 @@ function omUrl(base, lat, lon, extra) {
     latitude: r4(lat), longitude: r4(lon), timeformat: 'unixtime', timezone: 'GMT', ...extra,
   });
   return `${base}?${q}`;
+}
+
+// Model rain for the next three hours in 15-minute steps: [{t (ms, start of the step), mm}].
+// Open-Meteo stamps each step with its end. It picks the best model for the place itself.
+export async function getSoonRain(lat, lon) {
+  const j = await getJSON(omUrl(OM, lat, lon, { minutely_15: 'precipitation', forecast_minutely_15: '14', past_minutely_15: '2' }));
+  const m = j.minutely_15;
+  return m.time.map((t, i) => ({ t: t * 1000 - 15 * 60e3, mm: m.precipitation[i] ?? 0 }));
 }
 
 // Hourly precipitation (mm, the hour ending at each time) from yesterday through today,

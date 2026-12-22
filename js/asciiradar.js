@@ -3,7 +3,7 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612212235';
+import { seg } from './text.js?v=202612220157';
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
@@ -30,9 +30,10 @@ const N0Q_HEX = '85718f85728f86738d87758b87768b887789897987897a878a7b858b7d848b7
 const N0Q = new Map();
 for (let i = 0; i < N0Q_HEX.length / 6; i++) N0Q.set(parseInt(N0Q_HEX.slice(i * 6, i * 6 + 6), 16), -32 + i * 0.5);
 const N0Q_RGB = [...N0Q.keys()].map(k => [k >> 16, (k >> 8) & 255, k & 255, N0Q.get(k)]);
+const K_PTS = [[15, 0.12], [20, 0.2], [30, 0.35], [40, 0.5], [50, 0.7], [55, 0.8], [60, 0.9], [65, 1]];
 export function dbzToK(dbz) {
-  if (dbz < 15) return 0;
-  const pts = [[15, 0.12], [20, 0.2], [30, 0.35], [40, 0.5], [50, 0.7], [55, 0.8], [60, 0.9], [65, 1]];
+  if (!(dbz >= 15)) return 0;
+  const pts = K_PTS;
   for (let i = 1; i < pts.length; i++) {
     if (dbz <= pts[i][0]) { const [a, ka] = pts[i - 1], [b, kb] = pts[i]; return ka + (kb - ka) * (dbz - a) / (b - a); }
   }
@@ -47,6 +48,14 @@ function mosaicDbz(r, g, b) {
     if (e < bd) { bd = e; best = d; }
   }
   return best;
+}
+// dBZ of a mosaic pixel, 0 when the color is not in the palette
+const dCache = new Map();
+export function dbzOf(r, g, b) {
+  const key = (r << 16) | (g << 8) | b;
+  let d = dCache.get(key);
+  if (d === undefined) { d = mosaicDbz(r, g, b) ?? 0; dCache.set(key, d); }
+  return d;
 }
 const kCache = new Map();
 export function intensity(r, g, b) {
@@ -389,15 +398,15 @@ export class AsciiRadar {
     let field = null;
     let projecting = false;
     if (lead) {
-      field = this.nowcast && this.nowcast.field(x0, y0, x0 + w * cw, y0 + h * chh);
-      if (!field || field.tooBig) {
-        return { lines: [], pending: this.pending, blocked: this.blocked, projection: field && field.tooBig ? 'zoom' : 'loading' };
+      field = this.nowcast && this.nowcast.ahead(x0, y0, x0 + w * cw, y0 + h * chh, lead);
+      if (!field || field.failed) {
+        return { lines: [], pending: this.pending, blocked: this.blocked, projection: field ? 'failed' : 'loading' };
       }
       projecting = true;
     }
     const layer = this.frameLayers ? this.frameLayers[Math.min(this.frame, this.frameLayers.length - 1)] : this.frame;
     const at = (X, Y) => (projecting
-      ? (this.nowcast.sampleAhead(field, X, Y, lead, z) || 0)
+      ? field.k(X, Y)
       : this.sample(layer, z, X, Y));
     if (this.decode === 'vel' && !projecting) {
       // velocity: the strongest sample in each cell wins; letters i/I inbound, o/O outbound

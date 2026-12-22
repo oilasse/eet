@@ -1,21 +1,22 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612212235';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612212235';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612212235';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612212235';
-import { settings, CLOCK_LINES } from './store.js?v=202612212235';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612212235';
-import { outlookText } from './nowcast.js?v=202612212235';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612212235';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612212235';
-import * as push from './push.js?v=202612212235';
-import * as tk from './timekeep.js?v=202612212235';
-import * as wk from './work.js?v=202612212235';
-import * as nt from './notes.js?v=202612212235';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612212235';
-export { modelsPanel } from './models.js?v=202612212235';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612220157';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612220157';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612220157';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612220157';
+import { settings, CLOCK_LINES } from './store.js?v=202612220157';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612220157';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612220157';
+import * as score from './nowscore.js?v=202612220157';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612220157';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612220157';
+import * as push from './push.js?v=202612220157';
+import * as tk from './timekeep.js?v=202612220157';
+import * as wk from './work.js?v=202612220157';
+import * as nt from './notes.js?v=202612220157';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612220157';
+export { modelsPanel } from './models.js?v=202612220157';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -96,6 +97,27 @@ export function ltgText(l) {
   return `${where}, ${l.count30} flash${l.count30 === 1 ? '' : 'es'} in 15 min`;
 }
 
+// Chance of rain over the next two hours, one column per 5 minutes (two when there's room).
+// Nothing when it looks dry throughout.
+export function rainBar(o, w) {
+  if (!o?.steps?.length || Math.max(...o.steps.map(s => s.p)) < 0.15) return [];
+  const m = w >= 62 ? 2 : 1, n = 24;
+  const bar = [];
+  for (let i = 0; i < n; i++) {
+    const s = o.steps[i];
+    const c = !s ? ' ' : s.p >= 0.6 ? '#' : s.p >= 0.35 ? '+' : s.p >= 0.15 ? '.' : ' ';
+    bar.push(seg(c.repeat(m), s && s.heavy >= 0.3 ? 'inv' : c === '#' ? 'hi' : c === '.' ? 'mid' : ''));
+  }
+  const at = [[0, 'NOW'], [6, '30'], [12, '60'], [18, '90'], [24, '2H']];
+  let scale = '';
+  for (const [i, t] of at) scale = scale.padEnd(i * m) + t;
+  return [
+    [seg('RAIN |', 'mid'), ...bar, seg('|', 'mid')],
+    [seg(`      ${scale}`, 'dim')],
+    ...wrap(o.steps.some(s => s.heavy >= 0.3) ? '+ maybe # likely (inverse: heavy)' : '. slight + maybe # likely', w, 'dim'),
+  ];
+}
+
 // ---------------------------------------------------------------- NOW
 export function now(state, w) {
   if (!state.loc) return needLoc(w);
@@ -116,7 +138,7 @@ export function now(state, w) {
   const storm = stormText(state.storm);
   if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
   const ol = outlookText(state.outlook);
-  if (ol) lines.push(...wrap(`${ol} (radar projection)`, w, /No rain/.test(ol) ? 'mid' : 'hi'));
+  if (ol) lines.push(...wrap(ol, w, /No rain/.test(ol) ? 'mid' : 'hi'), ...rainBar(state.outlook, w));
   const cl_ = cellLine(state);
   if (cl_) lines.push(...wrap(cl_, w, 'inv'));
   const lt = ltgText(state.ltg);
@@ -868,6 +890,20 @@ export function sys(state, w) {
     lines.push(...flow([btn(ps.quiet.on ? `ON ${ps.quiet.start}-${ps.quiet.end}` : 'OFF', `cmd:PUSH QUIET ${ps.quiet.on ? 'OFF' : 'ON'}`, ps.quiet.on)], w));
     lines.push(...wrap('Change times: PUSH QUIET 22:00 07:00', w, 'dim'));
   }
+  // nowcast score
+  lines.push(blank());
+  const nowcastAt = lines.length;
+  lines.push(L(seg('Rain calls, last 30 days', 'mid')));
+  lines.push(...wrap(`This version: ${score.scoreText('new')}`, w, 'hi'));
+  lines.push(...wrap(`Old version: ${score.scoreText('old')}`, w));
+  const nt_ = state.nowtest;
+  if (state.nowtestBusy) lines.push(...wrap(`Testing on a past storm... ${Math.floor(state.nowtestBusy)}%`, w, 'hi'));
+  if (nt_) {
+    lines.push(...wrap(`Past storm: ${fmtDayTime(new Date(nt_.at).toISOString())}, within 120 mi of ${nt_.place}. Rain put in the right place:`, w, 'dim'));
+    lines.push([seg('            ', 'dim'), ...REPLAY_LEADS.map(m => seg(`${m} min`.padEnd(8), 'dim'))]);
+    for (const [k, label, c] of [['new', 'This version', 'hi'], ['old', 'Old version', '']]) lines.push([seg(label.padEnd(12), 'mid'), ...nt_[k].map(v => seg(` ${v == null ? '--' : `${v}%`}`.padEnd(8), c))]);
+  }
+  lines.push(...wrap('A call is right if radar shows rain at your location by its latest time plus 20 min. Only counts while EET is open. NOWCAST TEST 2024-05-06 9:00 PM compares both versions on a past storm.', w, 'dim'));
   // news feeds
   lines.push(blank());
   lines.push(L(seg('Headline feeds', 'mid')));
@@ -928,7 +964,7 @@ export function sys(state, w) {
   lines.push(L(btn('SOURCE ON GITHUB', 'link:https://github.com/oilasse/eet')));
   lines.push(blank());
   lines.push(...wrap(`Version ${state.version || ''}. Type UPDATE to fetch the newest copy.`, w, 'dim'));
-  return out(lines);
+  return out(lines, { nowcast: nowcastAt });
 }
 
 // ---------------------------------------------------------------- shared lines: work, ride, wear, air
@@ -1237,6 +1273,8 @@ export function help(state, w) {
     ['PUSH QUIET 22:00 07:00', 'Quiet hours for non-warning pushes'],
     ['PUSH LIGHTNING 10|20|30', 'Lightning push distance (miles)'],
     ['RADAR N0B|N0S|MOSAIC', 'Radar product (site products use the nearest radar)'],
+    ['NOWCAST', 'How often rain calls were right'],
+    ['NOWCAST TEST 2024-05-06 9:00 PM', 'Old and new nowcast on a past storm'],
     ['SITE KGRK / SITE AUTO', 'Radar site for N0B and N0S'],
     ['RADAR 2024-05-06 9:00 PM', 'Replay archived radar; RADAR LIVE to return'],
     ['SAT VIS|IR|WV|OFF', 'GOES-East satellite under the radar'],

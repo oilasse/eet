@@ -26,7 +26,8 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 - **7-Day:** NWS period forecast; tap a period for the full text
 - **Meteo:** seven-day ASCII meteogram from the NWS gridded forecast: temperature and dew point, rain chance, rain/snow amounts with daily totals, wind and gusts, sky cover
 - **Radar:** NEXRAD composite loop over the last 30 minutes, redrawn as ASCII: echo strength is `.` light (on alternate cells), `+` moderate, `#` heavy, `@` intense, with state and county lines, warning outlines in inverse video and your location as `X`. Drag or pinch to pan and zoom. `[ STANDARD ]` switches to a graphical map with SPC outlook outlines
-- **Radar nowcast:** motion is estimated by matching radar patches between the latest frame and the one 15 minutes earlier; the latest radar is then pushed forward along that motion field into `+10`, `+20` and `+30 MIN FORECAST` frames at the end of the loop. Now shows what the projection says for your location (e.g. `Rain likely in ~20 min`). It moves existing echoes only; it can't predict storms forming or dying.
+- **Radar nowcast:** motion comes from matching radar patches over the last 30 minutes (up to about 90 mph), and each area of rain is followed back to see whether it is strengthening or weakening. Now shows what that means for your location over the next two hours, e.g. `Rain in 25-35 min, weakening, 60%` or `Rain now, stopping in ~20 min`, with a bar of rain chances every 5 minutes. From about 45 minutes on, Open-Meteo's 15-minute model rain is blended in. The radar loop continues into `+10` to `+60 MIN FORECAST` frames. Storms that have not formed yet only show up through the model.
+- **Nowcast score:** EET checks its own rain calls against later radar and shows how many were right in SYS, next to what its older method would have said. `NOWCAST TEST 2024-05-06 9:00 PM` replays a past storm through both. On five radar sequences kept out of the tuning, apart from one small setting that scales the percentages (from the [pySTEPS](https://github.com/pySTEPS/pysteps-data) test data), rain calls for the next 45 minutes were right 87% of the time (old method: 60% within 30 minutes), but it warned of 54% of rain starts against the old method's 72%: fewer false alarms, more unannounced showers.
 - **Models:** GFS, ECMWF and RRFS compared on one chart with daily precipitation totals; GFS or ECMWF ensemble spread (median and middle 80% of runs, plus the share of runs with precipitation each day); and an ASCII Skew-T sounding from GFS or RRFS, steppable by forecast hour, with CAPE, CIN, LCL, LFC, EL, 0-6 km shear, precipitable water and freezing level computed in the browser from a surface-based parcel
 - **Nearest storm:** every 5 minutes the radar within 60 miles is scanned for heavy rain (about 40 dBZ and up); Now shows its distance, direction and estimated motion
 - **Alerts:** active watches, warnings and advisories for your exact point, checked every 60 seconds. A new **warning** takes over the screen and sounds an alarm until you acknowledge it. A new watch plays a chime. Saved places are checked every 2 minutes too; a warning there plays a different chime, is logged, and is listed under Saved places, without taking over the screen.
@@ -71,6 +72,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `PUSH QUIET 22:00 07:00` | Quiet hours |
 | `PUSH LIGHTNING 10` / `20` / `30` | Lightning push distance in miles |
 | `RADAR N0B` / `N0S` / `MOSAIC` | Radar product |
+| `NOWCAST`, `NOWCAST TEST 2024-05-06 9:00 PM` | Score of the rain calls; replay a past storm through the old and new nowcast |
 | `SITE KGRK` / `SITE AUTO` | Radar site for N0B and N0S |
 | `RADAR 2024-05-06 9:00 PM` / `RADAR LIVE` | Replay archived radar / back to live |
 | `SAT VIS` / `IR` / `WV` / `OFF` | Satellite underlay |
@@ -162,7 +164,10 @@ js/grid.js         character grid and row-diff renderer
 js/text.js         wrapping, tables, buttons
 js/panels.js       panel content as text lines
 js/asciiradar.js   ASCII radar (samples radar tiles into character cells)
-js/nowcast.js      radar motion field and forward projection
+js/nowcast.js      radar scans into grids, live outlook, map projection, storm replay
+js/nowcore.js      the nowcast itself (motion, trend, chances, wording); no page code
+js/nowold.js       the previous nowcast, kept for comparison
+js/nowscore.js     checks past rain calls against radar
 js/models.js       model comparison, ensembles, sounding and parcel physics
 js/radar.js        standard Leaflet radar map
 sw.js              offline support and push notification display

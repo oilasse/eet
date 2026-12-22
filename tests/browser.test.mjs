@@ -9,7 +9,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { extname, normalize } from 'node:path';
-import { ROOT } from './helpers.mjs';
+import { ROOT, png } from './helpers.mjs';
 
 const chrome = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && existsSync(p));
 const pw = await import('playwright-core').catch(() => null);
@@ -31,6 +31,32 @@ const DATA = [
 ];
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.woff2': 'font/woff2', '.webmanifest': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml' };
 
+// Radar: a line of 45 dBZ rain west of Cedar Park moving east at about 40 mph, as national
+// mosaic tiles. Pixel positions are for zoom 6; other zooms are scaled from it.
+const RADAR_LIST = u => {
+  const q = new URL(u).searchParams, a = Date.parse(q.get('start')), b = Date.parse(q.get('end')), step = 300e3;
+  if (q.get('radar') !== 'USCOMP') return { scans: [] };
+  const scans = [];
+  for (let t = Math.ceil(a / step) * step; t <= Math.min(b, Date.UTC(2026, 11, 18, 2, 25)); t += step) scans.push({ ts: new Date(t).toISOString().slice(0, 16) + 'Z' });
+  return { scans };
+};
+const tileCache = new Map();
+function radarTile(u) {
+  const [, layer, z, tx, ty] = /1\.0\.0\/([^/]+)\/(\d+)\/(-?\d+)\/(\d+)\.png/.exec(u);
+  const st = /N0Q-(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)$/.exec(layer), m = /-m(\d\d)m/.exec(layer);
+  let t = st ? (Date.UTC(+st[1], st[2] - 1, +st[3], +st[4], +st[5]) - NOW) / 60e3 : -(m ? +m[1] : 0) - 5;
+  if (t < -100) t += 210;                                   // the same storm at 5 PM, for the replay
+  const key = `${t}|${z}|${tx}|${ty}`;
+  if (!tileCache.has(key)) {
+    const f = 2 ** (6 - z), X0 = ((-97.8203 + 180) / 360) * 16384, Y0 = 6721;       // Cedar Park at zoom 6
+    tileCache.set(key, png((x, y) => {
+      const X = (tx * 256 + x) * f - X0, Y = (ty * 256 + y) * f - Y0, e = Math.abs(X + 26 - t * 0.51 - 3 * Math.sin(Y / 5) - 2 * Math.sin(Y / 2.3));
+      return e < 3 ? [255, 148, 0] : e < 8 ? [17, 213, 24] : null;
+    }));
+  }
+  return tileCache.get(key);
+}
+
 test('the app in a browser', { skip }, async t => {
   assert.ok(pw && chrome, 'Chrome and playwright-core are required in CI');
   const srv = createServer(async (req, res) => {
@@ -45,6 +71,9 @@ test('the app in a browser', { skip }, async t => {
       await t.test(name, async () => {
         const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
         await ctx.route(u => !u.href.startsWith(base), r => {
+          const u = r.request().url(), cors = { 'Access-Control-Allow-Origin': '*' };
+          if (u.includes('/json/radar.py')) return r.fulfill({ body: JSON.stringify(RADAR_LIST(u)), headers: { 'Content-Type': 'application/json', ...cors } });
+          if (/tile\.py\/1\.0\.0\/(ridge::USCOMP|nexrad-n0q)/.test(u)) return r.fulfill({ body: radarTile(u), headers: { 'Content-Type': 'image/png', ...cors } });
           const hit = DATA.find(([re]) => re.test(r.request().url()));
           return r.fulfill({ status: hit ? 200 : 503, body: JSON.stringify(hit ? hit[1] : {}), headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
         });
@@ -61,10 +90,32 @@ test('the app in a browser', { skip }, async t => {
         assert.deepEqual(errors, [], 'errors while loading');
         assert.match(await text(), /64F/, 'the observation shows');
 
+        for (let i = 0; i < 20 && !/RAIN \|/.test(await text()); i++) { await pg.clock.runFor(300); await new Promise(z => setTimeout(z, 100)); }
+        assert.match(await text(), /(Heavy r|R)ain (possible )?in [\d~-]+ min.*%/i, 'the nowcast sees the rain coming');
+        if (name !== 'landscape') assert.match(await text(), /RAIN \|[ .+#]+\|/, 'and draws the next two hours');
+
         const groups = { WX: ['hourly', 'week', 'meteo', 'models', 'afd'], ALERT: ['alerts', 'spc'], DAY: ['time', 'work', 'ride', 'notes'], SYS: ['sys', 'loc', 'help'] };
         for (const [g, tabs] of Object.entries(groups)) { await tap(`group:${g}`); for (const x of tabs) await tap(`tab:${x}`); }
         for (const x of ['now', 'brief', 'radar', 'news']) await tap(`tab:${x}`);
         assert.deepEqual(errors, [], 'errors while opening tabs');
+
+        // the radar loop runs an hour ahead
+        await tap('tab:radar');
+        await tap('r:next');
+        for (let i = 0; i < 30 && /Projecting|loading/i.test(await text()); i++) { await pg.clock.runFor(200); await new Promise(z => setTimeout(z, 100)); }
+        assert.match(await text(), /\+10 MIN FORECAST/);
+        for (let i = 0; i < 4; i++) await tap('r:next');
+        assert.match(await text(), /\+60 MIN FORECAST/);
+        assert.match(await text(), /#{2}/, 'the projected storm is drawn');
+        if (process.env.SHOTS) { await pg.screenshot({ path: `${process.env.SHOTS}/${name}-radar.png` }); await tap('tab:now'); await pg.screenshot({ path: `${process.env.SHOTS}/${name}-now.png` }); }
+        assert.deepEqual(errors, [], 'errors on the projected radar');
+
+        // both nowcasts on a past storm
+        await cmd('nowcast test 2026-12-17 5:00 pm');
+        for (let i = 0; i < 200 && !/This version +\d+%/.test(await text()); i++) { await pg.clock.runFor(200); await new Promise(z => setTimeout(z, 60)); }
+        if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/${name}-score.png` });
+        assert.match(await text(), /This version +\d+% +\d+%/, 'the replay gives both versions a score');
+        if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/${name}-score.png` });
 
         for (const c of ['shift today 9 am-11 pm', 'timer 30 min laundry', 'todo buy bike lights', 'countdown 1/8 road test', 'calc 14*3.5']) await cmd(c);
         assert.match(await text(), /14\*3\.5 = 49/);

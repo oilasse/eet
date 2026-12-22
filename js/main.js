@@ -1,28 +1,29 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612212235';
-import { load, save, settings, saveSettings } from './store.js?v=202612212235';
-import * as api from './api.js?v=202612212235';
-import * as P from './panels.js?v=202612212235';
-import * as audio from './audio.js?v=202612212235';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612212235';
-import { Grid, Screen } from './grid.js?v=202612212235';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612212235';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612212235';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612212235';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612212235';
-import * as rsrc from './radarsrc.js?v=202612212235';
-import * as std from './radar.js?v=202612212235';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612212235';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612212235';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612212235';
-import * as ambient from './ambient.js?v=202612212235';
-import * as tk from './timekeep.js?v=202612212235';
-import * as wk from './work.js?v=202612212235';
-import * as nt from './notes.js?v=202612212235';
-import * as tools from './tools.js?v=202612212235';
-import * as wake from './wake.js?v=202612212235';
-import { shutter } from './shutter.js?v=202612212235';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612212235';
-import * as push from './push.js?v=202612212235';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612220157';
+import { load, save, settings, saveSettings } from './store.js?v=202612220157';
+import * as api from './api.js?v=202612220157';
+import * as P from './panels.js?v=202612220157';
+import * as audio from './audio.js?v=202612220157';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612220157';
+import { Grid, Screen } from './grid.js?v=202612220157';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612220157';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612220157';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612220157';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612220157';
+import * as rsrc from './radarsrc.js?v=202612220157';
+import * as std from './radar.js?v=202612220157';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612220157';
+import * as score from './nowscore.js?v=202612220157';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612220157';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612220157';
+import * as ambient from './ambient.js?v=202612220157';
+import * as tk from './timekeep.js?v=202612220157';
+import * as wk from './work.js?v=202612220157';
+import * as nt from './notes.js?v=202612220157';
+import * as tools from './tools.js?v=202612220157';
+import * as wake from './wake.js?v=202612220157';
+import { shutter } from './shutter.js?v=202612220157';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612220157';
+import * as push from './push.js?v=202612220157';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -31,7 +32,7 @@ const state = {
   version: (new URL(import.meta.url).searchParams.get('v')) || 'dev',
   loc: load('loc', null),
   favs: load('favs', []),
-  home: load('home', null),
+  home: load('home', null), nowtest: load('nowtest', null),
   meta: null, stations: null,
   obs: null, fc: null, hourly: null, alerts: null, areaAlerts: null, afd: null, spc: null,
   grid: null, storm: null, favAlerts: null, outlook: null,
@@ -66,7 +67,7 @@ const GROUPS = [
 ];
 const lastTab = load('lastTab', {});       // group -> the panel last used in it
 const groupOf = panel => GROUPS.find(g => g[1].includes(panel));
-const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3, health: 60e3 };
+const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 150e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3, health: 60e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
 const screenEl = $('#screen');
@@ -74,7 +75,7 @@ const screen = new Screen(screenEl, $('#rules'));
 const cmdEl = $('#cmd');
 const mapEl = $('#map');
 const radar = new AsciiRadar(() => { radarVersion++; if (state.panel === 'radar') draw(); });
-const nowcast = new Nowcast(radar);
+const nowcast = new Nowcast(() => radar.changed());
 radar.nowcast = nowcast;
 radar.leads = LEAD_MINUTES;
 const realCount = () => Math.max(1, rsrc.frames().length);
@@ -143,6 +144,39 @@ function zonedToUtc(y, mo, d, h, mi) {
   }
   return t;
 }
+// "2024-05-06 9:00 PM" in the location's zone -> ms, or null
+function pastTime(A) {
+  const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?)?$/.exec(A);
+  if (!m) return null;
+  let h = m[4] ? +m[4] : 12;
+  if (m[6]) h = (h % 12) + (m[6] === 'PM' ? 12 : 0);
+  return zonedToUtc(+m[1], +m[2], +m[3], h, m[5] ? +m[5] : 0);
+}
+function showScore() {
+  show('sys');
+  state.scroll.sys = panelOut(layout.body.w).anchors.nowcast || 0;
+  draw();
+}
+// NOWCAST shows the score; NOWCAST TEST <date> <time> replays an old storm through both methods.
+function nowcastCommand(A) {
+  if (!A || A === 'SCORE') { log(`Rain calls, last 30 days: ${score.scoreText()}`); return showScore(); }
+  const at = /^TEST\s/.test(A) ? pastTime(A.slice(5).trim()) : null;
+  if (!at) return log('Usage: NOWCAST TEST 2024-05-06 9:00 PM (a time when it rained)');
+  if (!state.loc) return log('Set a location first.');
+  if (at > Date.now() - 125 * 60e3 || at < Date.UTC(2011, 0, 1)) return log('Pick a time between 2011 and two hours ago.');
+  if (state.nowtestBusy) return log('A nowcast test is already running.');
+  const place = state.loc.name;
+  state.nowtestBusy = 0.1;
+  log('Loading 2.5 hours of radar...');
+  showScore();
+  replayTest(state.loc.lat, state.loc.lon, at, p => { state.nowtestBusy = p || 0.1; invalidate(); }).then(r => {
+    if (r.rain < 500 || r.new.every(x => x == null)) { log('Too little rain nearby then to compare.'); return; }
+    state.nowtest = { ...r, place };
+    save('nowtest', state.nowtest);
+    const i = REPLAY_LEADS.indexOf(30);
+    log(`At 30 min: new ${r.new[i] ?? '--'}%, old ${r.old[i] ?? '--'}%`);
+  }).catch(e => log(`Nowcast test: ${e.message}`)).finally(() => { state.nowtestBusy = 0; invalidate(); });
+}
 async function replay(at) {
   await ensureSite();
   const [a, b] = localDay(at);
@@ -150,6 +184,7 @@ async function replay(at) {
   if (playing) { clearInterval(playing); playing = null; }
 }
 let lastHeavyLog = 0;
+let soonRain = { key: null, at: 0, rain: null };       // model rain, 15-minute steps
 let radarVersion = 0;
 
 // ------------------------------------------------------------------ log
@@ -503,7 +538,7 @@ function drawRadar(G) {
     const res = radarCache.res;
     res.lines.forEach((ln, i) => G.line(r0 + i, b.c0, ln, w));
     if (res.projection) {
-      const msg = res.projection === 'zoom' ? 'Zoom in to see the projection.' : 'Projecting radar forward...';
+      const msg = res.projection === 'failed' ? 'Radar projection unavailable. Trying again shortly.' : 'Projecting radar forward...';
       wrap(msg, w - 4, 'mid').forEach((ln, i) => G.line(r0 + 1 + i, b.c0 + 2, ln, w - 4));
     }
     if (res.blocked) {
@@ -2030,22 +2065,21 @@ const jobs = {
     throw new Error('radar not loaded');
   },
   async nowcast() {
-    radar.refresh();
-    for (let i = 0; i < 25; i++) {
-      const o = nowcast.outlook(state.loc.lat, state.loc.lon);
-      if (o.ready) {
-        state.outlook = o;
-        if (o.heavyAt != null && o.nowK < 0.5 && Date.now() - lastHeavyLog > 3600e3) {
-          lastHeavyLog = Date.now();
-          log(outlookText(o));
-        }
-        if (o.heavyAt == null && o.nowK < 0.5) lastHeavyLog = 0;
-        return;
-      }
-      if (radar.blocked) { state.outlook = null; return; }
-      await sleep(1000);
+    const { lat, lon } = state.loc, key = `${lat},${lon}`;
+    if (soonRain.key !== key || Date.now() - soonRain.at > 15 * 60e3) {
+      const rain = await api.getSoonRain(lat, lon).catch(() => null);
+      soonRain = { key, at: rain ? Date.now() : Date.now() - 12 * 60e3, rain };      // failed: ask again in 3 min
     }
-    throw new Error('radar not loaded');
+    const o = await nowcast.outlook(lat, lon, soonRain.rain);
+    if (!state.loc || `${state.loc.lat},${state.loc.lon}` !== key) return;            // moved while loading
+    state.outlook = o;
+    if (o.heavyAt != null && o.heavyAt <= 60 && !o.heavyNow && Date.now() - lastHeavyLog > 3600e3) {
+      lastHeavyLog = Date.now();
+      log(outlookText(o));
+    }
+    if (o.heavyAt == null && !o.heavyNow) lastHeavyLog = 0;
+    score.note(o, lat, lon);
+    score.settle({ scansBetween, wasWet }).catch(() => {});
   },
   async mcompare() {
     const out = {};
@@ -2589,11 +2623,8 @@ function exec(raw) {
     return;
   }
   if (C === 'RADAR' && /^\d{4}-\d{1,2}-\d{1,2}/.test(A)) {
-    const m = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:\s+(\d{1,2})(?::(\d{2}))?\s*(AM|PM)?)?$/.exec(A);
-    if (!m) return log('Usage: RADAR 2024-05-06 9:00 PM');
-    let h = m[4] ? +m[4] : 12, mi = m[5] ? +m[5] : 0;
-    if (m[6]) h = (h % 12) + (m[6] === 'PM' ? 12 : 0);
-    const at = zonedToUtc(+m[1], +m[2], +m[3], h, mi);
+    const at = pastTime(A);
+    if (!at) return log('Usage: RADAR 2024-05-06 9:00 PM');
     if (!(at < Date.now()) || at < Date.UTC(2010, 0, 1)) return log('Pick a time between 2010 and now.');
     show('radar');
     log('Loading archived radar...');
@@ -2605,6 +2636,7 @@ function exec(raw) {
     }).catch(e => log(`Radar archive: ${e.message}`));
     return;
   }
+  if (C === 'NOWCAST') return nowcastCommand(A);
   if (C === 'SITE') {
     if (A === 'AUTO' || !A) { rsrc.src.siteAuto = true; settings.radarSite = ''; }
     else { rsrc.src.siteAuto = false; rsrc.src.site = A.replace(/^K/, ''); settings.radarSite = rsrc.src.site; }
