@@ -60,6 +60,8 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `METEO` | Seven-day meteogram |
 | `MODELS` | Model comparison, ensembles, sounding |
 | `CLOCK` | Bedside clock mode |
+| `CLOCK LINES` | Choose and order the lines the clock shows (in SYS) |
+| `WX`, `ALERT`, `DAY`, `SYS` | Open a group of tabs |
 | `BRIEF` | Morning brief |
 | `BRIEF ON` / `OFF` / `TEST` | Morning brief push; `TEST` sends it now |
 | `BRIEF TIME 7:55 AM` | Time of the morning brief push |

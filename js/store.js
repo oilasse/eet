@@ -46,6 +46,13 @@ settings.news = Object.assign({ feeds: FEED_PRESETS.map(f => ({ ...f })), ticker
 if (settings.timerWarn == null) settings.timerWarn = 15;
 if (!Array.isArray(settings.countdowns)) settings.countdowns = [];
 settings.chime = Object.assign({ on: false }, settings.chime || {});
+// Lines under the conditions on the clock, in order. 'run' (work): only during a shift.
+export const CLOCK_LINES = [
+  ['work', 'Work', 'run'], ['timers', 'Running timers', true], ['hours', 'Next hours', true], ['rain', 'Rain today', true], ['tomorrow', 'Tomorrow, evenings', true],
+  ['wear', 'What to wear', false], ['ride', 'Ride window', false], ['todos', 'To-dos', false], ['world', 'World clocks', false], ['system', 'Sleep system', false],
+];
+settings.clockLines = (Array.isArray(settings.clockLines) ? settings.clockLines : []).filter(x => CLOCK_LINES.some(c => c[0] === x.id));
+for (const [id, , on] of CLOCK_LINES) if (!settings.clockLines.some(x => x.id === id)) settings.clockLines.push({ id, on });
 settings.ambient = Object.assign({ on: false, vol: 3, mode: 'outside', mix: false, drone: true, droneVol: 3, sleep: 0 }, settings.ambient || {});
 settings.brief = Object.assign({ on: false, time: '07:55' }, settings.brief || {});
 

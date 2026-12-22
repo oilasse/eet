@@ -1,21 +1,21 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612212142';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612212142';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612212142';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612212142';
-import { settings } from './store.js?v=202612212142';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612212142';
-import { outlookText } from './nowcast.js?v=202612212142';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612212142';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612212142';
-import * as push from './push.js?v=202612212142';
-import * as tk from './timekeep.js?v=202612212142';
-import * as wk from './work.js?v=202612212142';
-import * as nt from './notes.js?v=202612212142';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612212142';
-export { modelsPanel } from './models.js?v=202612212142';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612212207';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612212207';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612212207';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612212207';
+import { settings, CLOCK_LINES } from './store.js?v=202612212207';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612212207';
+import { outlookText } from './nowcast.js?v=202612212207';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612212207';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612212207';
+import * as push from './push.js?v=202612212207';
+import * as tk from './timekeep.js?v=202612212207';
+import * as wk from './work.js?v=202612212207';
+import * as nt from './notes.js?v=202612212207';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612212207';
+export { modelsPanel } from './models.js?v=202612212207';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -876,6 +876,15 @@ export function sys(state, w) {
   });
   lines.push(...flow([seg('Headlines on the clock ticker', 'dim'), btn('ON', 'cmd:NEWS TICKER ON', settings.news.ticker), btn('OFF', 'cmd:NEWS TICKER OFF', !settings.news.ticker)], w));
   lines.push(...wrap('FEED ADD <url> [name] adds any RSS or Atom feed; FEED REMOVE <n> removes one.', w, 'dim'));
+  // clock lines
+  lines.push(blank());
+  lines.push([seg('Clock lines', 'mid')]);
+  settings.clockLines.forEach((x, i, all) => {
+    const label = CLOCK_LINES.find(c => c[0] === x.id)[1];
+    const st = x.on === 'run' ? 'SHIFT' : x.on ? 'ON' : 'OFF';
+    lines.push([btn(st.padEnd(5), `clockline:${x.id}:toggle`, !!x.on), seg(' '), i ? btn('^', `clockline:${x.id}:up`) : seg('     '), i < all.length - 1 ? btn('v', `clockline:${x.id}:down`) : seg('     '), seg(` ${label}`, x.on ? 'hi' : 'dim')]);
+  });
+  lines.push(...wrap('Shown on the clock in this order. When there is no room for all of them, the last ones are cut. Work cycles SHIFT (only during a shift), ON (also your next shift) and OFF. Temperature, date, alarm and approaching storms always show.', w, 'dim'));
   // wake alarm
   lines.push(blank());
   lines.push(L(seg('Wake alarm', 'mid')));
@@ -1235,6 +1244,8 @@ export function help(state, w) {
     ['BRIEF ON|OFF|TEST', 'Morning brief push; TEST sends it now'],
     ['BRIEF TIME 7:55 AM', 'Time of the morning brief push'],
     ['CLOCK', 'Bedside clock'],
+    ['CLOCK LINES', 'Choose and order what the clock shows'],
+    ['WX, ALERT, DAY, SYS', 'Open a group of tabs'],
     ['ALARM 6:30 AM|ON|OFF|TEST', 'Wake alarm (rings while EET is open)'],
     ['ALARM TONE|DAYS|WEATHER', 'Tone, days, earlier for bad weather'],
     ['CHIME ON|OFF', 'Two beeps on the hour in clock mode'],

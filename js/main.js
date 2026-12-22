@@ -1,28 +1,28 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612212142';
-import { load, save, settings, saveSettings } from './store.js?v=202612212142';
-import * as api from './api.js?v=202612212142';
-import * as P from './panels.js?v=202612212142';
-import * as audio from './audio.js?v=202612212142';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612212142';
-import { Grid, Screen } from './grid.js?v=202612212142';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612212142';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612212142';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612212142';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612212142';
-import * as rsrc from './radarsrc.js?v=202612212142';
-import * as std from './radar.js?v=202612212142';
-import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612212142';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612212142';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612212142';
-import * as ambient from './ambient.js?v=202612212142';
-import * as tk from './timekeep.js?v=202612212142';
-import * as wk from './work.js?v=202612212142';
-import * as nt from './notes.js?v=202612212142';
-import * as tools from './tools.js?v=202612212142';
-import * as wake from './wake.js?v=202612212142';
-import { shutter } from './shutter.js?v=202612212142';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612212142';
-import * as push from './push.js?v=202612212142';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612212207';
+import { load, save, settings, saveSettings } from './store.js?v=202612212207';
+import * as api from './api.js?v=202612212207';
+import * as P from './panels.js?v=202612212207';
+import * as audio from './audio.js?v=202612212207';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612212207';
+import { Grid, Screen } from './grid.js?v=202612212207';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612212207';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612212207';
+import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612212207';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612212207';
+import * as rsrc from './radarsrc.js?v=202612212207';
+import * as std from './radar.js?v=202612212207';
+import { Nowcast, LEAD_MINUTES, outlookText } from './nowcast.js?v=202612212207';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612212207';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612212207';
+import * as ambient from './ambient.js?v=202612212207';
+import * as tk from './timekeep.js?v=202612212207';
+import * as wk from './work.js?v=202612212207';
+import * as nt from './notes.js?v=202612212207';
+import * as tools from './tools.js?v=202612212207';
+import * as wake from './wake.js?v=202612212207';
+import { shutter } from './shutter.js?v=202612212207';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612212207';
+import * as push from './push.js?v=202612212207';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -53,10 +53,19 @@ let playing = null;
 let takeoverAlerts = [];
 let flash = false;
 
+// Every panel, by id. The top row shows GROUPS; a group with more than one panel opens a
+// second row with its panels.
 const TABS = [
-  ['now', 'NOW', 'NOW'], ['brief', 'BRIEF', 'BRF'], ['hourly', 'HOURLY', 'HRLY'], ['week', '7-DAY', '7DAY'], ['meteo', 'METEO', 'METEO'], ['radar', 'RADAR', 'RADR'], ['models', 'MODELS', 'MDL'],
-  ['alerts', 'ALERTS', 'ALRT'], ['afd', 'AFD', 'AFD'], ['spc', 'SPC', 'SPC'], ['time', 'TIME', 'TIME'], ['work', 'WORK', 'WORK'], ['ride', 'RIDE', 'RIDE'], ['notes', 'NOTES', 'NOTE'], ['news', 'NEWS', 'NEWS'], ['loc', 'LOC', 'LOC'], ['sys', 'SYS', 'SYS'], ['clock', 'CLOCK', 'CLK'],
+  ['now', 'NOW'], ['brief', 'BRIEF'], ['hourly', 'HOURLY'], ['week', '7-DAY'], ['meteo', 'METEO'], ['models', 'MODELS'], ['afd', 'AFD'], ['radar', 'RADAR'],
+  ['alerts', 'ALERTS'], ['spc', 'SPC'], ['time', 'TIME'], ['work', 'WORK'], ['ride', 'RIDE'], ['notes', 'NOTES'], ['news', 'NEWS'],
+  ['sys', 'SYSTEM'], ['loc', 'LOCATION'], ['help', 'HELP'], ['clock', 'CLK'],
 ];
+const GROUPS = [
+  ['NOW', ['now']], ['BRIEF', ['brief']], ['WX', ['hourly', 'week', 'meteo', 'models', 'afd']], ['RADAR', ['radar']], ['ALERT', ['alerts', 'spc']],
+  ['DAY', ['time', 'work', 'ride', 'notes']], ['NEWS', ['news']], ['SYS', ['sys', 'loc', 'help']], ['CLK', ['clock']],
+];
+const lastTab = load('lastTab', {});       // group -> the panel last used in it
+const groupOf = panel => GROUPS.find(g => g[1].includes(panel));
 const EVERY = { alerts: 60e3, obs: 300e3, fc: 600e3, hourly: 600e3, afd: 900e3, spc: 900e3, storm: 300e3, nowcast: 300e3, favAlerts: 120e3, grid: 1800e3, hist: 900e3, mcompare: 1800e3, mens: 1800e3, msnd: 1800e3, areaAlerts: 60e3, radar: 300e3, brief: 900e3, hwo: 1800e3, national: 600e3, ltg: 60e3, ltgAll: 60e3, cells: 120e3, radarSrc: 120e3, rainEst: 1800e3, news: 600e3, remSync: 300e3, ride: 1800e3, air: 1800e3, health: 60e3 };
 const SNAP_KEYS = ['meta', 'stations', 'obs', 'fc', 'hourly', 'alerts', 'afd', 'spc', 'grid', 'storm', 'favAlerts', 'brief', 'hwo', 'national'];
 
@@ -184,7 +193,8 @@ function computeLayout() {
   const phone = cols < 70;
   const hb = phone ? 5 : 7;                  // header box height
   const tabW = cols - 4;
-  const tabLines = flow(tabItems(phone), tabW, phone ? 0 : 1).length;
+  const tabs = tabRows(tabW, phone);
+  const tabLines = tabs.length;
   const tabRow = 1 + hb + (phone ? 1 : 0);   // phone gets a full-width location row
   const sepTop = tabRow + tabLines;
   const logN = phone ? 2 : 3;
@@ -195,7 +205,7 @@ function computeLayout() {
   const c0 = sideW ? 3 : 2;
   const pw = sideW ? div - 2 - c0 : cols - 2 - c0;
   return {
-    phone, hb, tabRow, tabW, sepTop, logN, prompt, sepLog, sideW, div,
+    phone, hb, tabs, tabRow, tabW, sepTop, logN, prompt, sepLog, sideW, div,
     body: { r0: sepTop + 1, h: sepLog - sepTop - 1, c0, w: pw },
     side: sideW ? { c0: div + 2, w: sideW } : null,
   };
@@ -209,22 +219,24 @@ function placeInput() {
   });
 }
 
-function tabItems(phone) {
-  // use the short labels whenever the full ones would wrap
-  if (!phone) {
-    const full = tabItemsFor(false);
-    if (flow(full, cols - 4, 1).length === 1) return full;
-  }
-  return tabItemsFor(true);
-}
-
-function tabItemsFor(phone) {
+// Tab lines: the groups, then the open group's panels when it has more than one.
+function tabRows(w, phone) {
   const n = (state.alerts?.length || 0) + (state.favAlerts || []).reduce((t, f) => t + (f.alerts?.length || 0), 0);
-  return TABS.map(([id, full, short]) => {
-    let label = phone ? short : full;
-    if (id === 'alerts' && n) label += ` ${n}`;
-    return phone ? seg(`[${label}]`, state.panel === id ? 'inv' : 'btn', `tab:${id}`) : btn(label, `tab:${id}`, state.panel === id);
-  });
+  const tab = (label, act, on) => (phone ? seg(`[${label}]`, on ? 'inv' : 'btn', act) : btn(label, act, on));
+  const cur = groupOf(state.panel);
+  const top = GROUPS.map(g => tab(g[0] === 'ALERT' && n ? `ALERT ${n}` : g[0], g[1].length > 1 ? `group:${g[0]}` : `tab:${g[1][0]}`, g === cur));
+  const lines = flow(top, w, phone ? 0 : 1);
+  if (cur && cur[1].length > 1) {
+    const subs = cur[1].map(id => tab(id === 'alerts' && n ? `ALERTS ${n}` : TABS.find(t => t[0] === id)[1], `tab:${id}`, id === state.panel));
+    lines.push(...flow(subs, w - 2, phone ? 0 : 1).map((ln, i) => [seg(i ? '  ' : '> ', 'dim'), ...ln]));
+  }
+  return lines;
+}
+function openGroup(name) {
+  const g = GROUPS.find(x => x[0] === name);
+  // active alerts come first; otherwise the panel last used in the group
+  const id = name === 'ALERT' && state.alerts?.length && state.panel !== 'alerts' ? 'alerts' : lastTab[name];
+  show(g[1].includes(id) ? id : g[1][0]);
 }
 
 // ------------------------------------------------------------------ drawing
@@ -280,6 +292,7 @@ function compose() {
   }
   document.body.classList.remove('clock', 'night', 'dimfx');
   cmdEl.style.display = '';
+  layout = computeLayout();                 // the second tab row comes and goes
   const l = layout;
   // frame
   G.box(0, 0, rows, cols);
@@ -288,7 +301,7 @@ function compose() {
   if (l.sideW) G.vline(l.sepTop, l.div, l.sepLog - l.sepTop);
   drawHeader(G);
   // tabs
-  flow(tabItems(l.phone), l.tabW, l.phone ? 0 : 1).forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
+  l.tabs.forEach((ln, i) => G.line(l.tabRow + i, 2, ln, l.tabW));
   // body
   if (state.panel === 'radar') drawRadar(G);
   else {
@@ -893,6 +906,34 @@ function tomorrowLine() {
   return `TOMORROW ${f(day)}${night ? `/${f(night)}` : ''}${settings.units === 'metric' ? 'C' : 'F'}  ${ascii(day.shortForecast || '')}${pop ? `, rain ${pop}%` : ''}${rise ? `. Sunrise ${fmtTime(new Date(rise).toISOString())}` : ''}`;
 }
 
+// The optional lines, by id: each returns [{t, c}]. Which show, and in what order, is
+// settings.clockLines (SYS, Clock lines).
+const CLOCK_LINE = {
+  hours: () => [nextHoursLine()].map(t => t && { t }),
+  rain: () => [rainLine(cols >= 90 ? 40 : Math.min(cols - 4, 76))].map(t => t && { t }),
+  tomorrow: () => [tomorrowLine()].map(t => t && { t }),
+  work: x => (x.on === 'run' && !wk.current() ? [] : [P.workLine()]),       // 'run': only during a shift
+  timers: () => timerLines().map(t => ({ t, c: 'hi' })),
+  wear: () => [P.wearLine(state)],
+  ride: () => [P.rideLine(state)],
+  todos: () => nt.openTodos().slice(0, 3).map(n => ({ t: `TODO ${ascii(n.text)}` })),
+  world: () => { const t = (settings.worldClocks || []).slice(0, 3).map(c => `${c.name.toUpperCase()} ${P.worldTime(c.tz)}`).join('   '); return t ? [{ t }] : []; },
+  system: () => { const s = ambient.dronePlaying(); return s ? [{ t: `SYSTEM ${String(s.n).padStart(2, '0')} ${s.name}`, c: 'dim' }] : []; },
+};
+function clockLineEdit(arg) {
+  const [id, what] = arg.split(':');
+  const ls = settings.clockLines, i = ls.findIndex(x => x.id === id);
+  if (i < 0) return;
+  if (what === 'up' || what === 'down') {
+    const j = i + (what === 'up' ? -1 : 1);
+    if (j < 0 || j >= ls.length) return;
+    [ls[i], ls[j]] = [ls[j], ls[i]];
+  } else if (id === 'work') ls[i].on = ls[i].on === 'run' ? true : ls[i].on ? false : 'run';
+  else ls[i].on = !ls[i].on;
+  saveSettings();
+  invalidate();
+}
+
 function drawClock(G) {
   const night = isNight();
   document.body.classList.add('clock');
@@ -904,24 +945,7 @@ function drawClock(G) {
   const info = [];
   const p = state.obs?.p;
   if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
-  const wc_ = (settings.worldClocks || []).slice(0, 3).map(c => `${c.name.toUpperCase()} ${P.worldTime(c.tz)}`);
-  if (wc_.length) info.push([seg(wc_.join('   '), 'mid')]);
-  const wl_ = P.workLine();
-  if (wl_) info.push([seg(wl_.t, wl_.c)]);
-  for (const tl of timerLines()) info.push([seg(tl, 'hi')]);
-  const wear_ = P.wearLine(state);
-  if (wear_) info.push([seg(wear_.t, 'mid')]);
-  const tml = tomorrowLine();
-  if (tml) info.push([seg(tml, 'mid')]);
-  const nh = nextHoursLine();
-  if (nh) info.push([seg(nh, 'mid')]);
-  const rl = rainLine(cols >= 90 ? 40 : Math.min(cols - 4, 76));
-  if (rl) info.push([seg(rl, 'mid')]);
-  const ride_ = P.rideLine(state);
-  if (ride_) info.push([seg(ride_.t, 'mid')]);
-  for (const n of nt.openTodos().slice(0, 3)) info.push([seg(`TODO ${ascii(n.text)}`, 'mid')]);
-  const sys_ = ambient.dronePlaying();
-  if (sys_) info.push([seg(`SYSTEM ${String(sys_.n).padStart(2, '0')} ${sys_.name}`, 'dim')]);
+  // urgent weather first, so a full panel never cuts it off
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
   const st = stormText(state.storm);
@@ -929,6 +953,7 @@ function drawClock(G) {
   const cline = cellLine(state);
   if (cline) info.push([seg(cline, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
+  for (const x of settings.clockLines) if (x.on) for (const ln of CLOCK_LINE[x.id]?.(x) || []) if (ln) info.push([seg(ln.t, ln.c || 'mid')]);
   const tick_ = tickerText() || (tickerExtras().length ? ' ' : '');
   const bottom = tick_ ? 3 : 1;
   const usable = rows - bottom - 1;                        // rows 1..usable
@@ -996,15 +1021,17 @@ function drawClock(G) {
     const tl = midC + Math.floor((mw - timeW) / 2);
     const tx = tl + 1, tw = midC + mw - tx;
     const cl = condLines(tw + 4);
-    const logN = 3;
-    const room = H - (big.length + 2) - 1 - logN - 1;
+    // the log gives up its rows when the lines need them
+    const free = H - (big.length + 2) - 1;
+    const logN = cl.length > free - 4 ? 0 : 3;
+    const room = logN ? free - logN - 1 : free;
     const condN = Math.max(1, Math.min(cl.length, room));
-    const stackH = big.length + 2 + 1 + condN + 1 + logN;
+    const stackH = big.length + 2 + 1 + condN + (logN ? 1 + logN : 0);
     const r0 = top + Math.max(0, Math.floor((H - stackH) / 2));
     let r = r0 + drawTime(r0, tl, timeW, big) + 1;
     cl.slice(0, condN).forEach((ln, i) => G.line(r + i, tx, ln, tw));
     r += condN + 1;
-    if (r + logN <= top + H) drawLog(r, tx, tw, logN);
+    if (logN && r + logN <= top + H) drawLog(r, tx, tw, logN);
   } else {
     // portrait: stacked; lowest priority dropped first (log, radar, sky)
     const bw = Math.min(cols - 4, 76);
@@ -1013,7 +1040,8 @@ function drawClock(G) {
     const big = timeBox(bw, 17);
     r += drawTime(r, left, bw, big);
     const cl = condLines(bw);
-    r += drawCond(r, left, bw, cl, 12);
+    // the lines may take what they need while a small sky and radar still fit under them
+    r += drawCond(r, left, bw, cl, Math.max(12, usable - r + 1 - 13));
     const rest = usable - r + 1;
     const skyH = rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;
     const logN = rest - skyH >= 10 ? 3 : 0;
@@ -1665,6 +1693,8 @@ function tickerExtras() {
 // ------------------------------------------------------------------ navigation
 function show(panel) {
   state.panel = panel;
+  const grp = groupOf(panel);
+  if (grp && grp[1].length > 1 && lastTab[grp[0]] !== panel) { lastTab[grp[0]] = panel; save('lastTab', lastTab); }
   if (panel === 'time') tk.sync().then(ok => { if (ok) invalidate(); }).catch(() => {});
   if (panel === 'news') tick();
   if (panel === 'sys') { state.updated.health = 0; tick(); }
@@ -1741,6 +1771,8 @@ function act(a) {
   audio.keyClick();
   const [kind, ...rest] = a.split(':');
   const arg = rest.join(':');
+  if (kind === 'group') return openGroup(arg);
+  if (kind === 'clockline') return clockLineEdit(arg);
   if (kind === 'tab') return arg === 'clock' ? setClock(true) : show(arg);
   if (kind === 'clockexit') return setClock(false);
   if (kind === 'alarmsnooze') return snoozeAlarm();
@@ -2707,7 +2739,14 @@ function exec(raw) {
   if (C === 'TEST' && A === 'ALARM') return testAlarm();
   if (C === 'PUSH') return pushCommand(A, arg);
   if (C === 'BRIEF' && arg) return briefCommand(A);
+  if (C === 'CLOCK' && /^LINES?$/.test(A)) {
+    show('sys');
+    const idx = P.sys(state, layout.body.w).lines.findIndex(ln => ln.some(x => x.t === 'Clock lines'));
+    state.scroll.sys = Math.max(0, idx);
+    return draw();
+  }
   if (C === 'CLOCK') return setClock(true);
+  if (C === 'WX' || C === 'DAY' || C === 'ALERT') return openGroup(C);
   if (C === 'REFRESH') { log('Refreshing all data'); return tick(true); }
   if (C === 'CLEAR' || C === 'CLS') { logLines.length = 0; return draw(); }
   if (PANEL_CMDS[C]) {
