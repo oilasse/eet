@@ -1,11 +1,11 @@
 // Runs the nowcast on live radar: fetches the last half hour of national radar scans, turns
 // the area around a point (or the map view) into a dBZ grid, and hands it to nowcore.js.
 
-import { merc, dbzOf, dbzToK, OFFSETS } from './asciiradar.js?v=202612220208';
-import { listScans, ridge, mosaicLayer } from './radarsrc.js?v=202612220208';
-import * as core from './nowcore.js?v=202612220208';
-import { legacy, legacyCall } from './nowold.js?v=202612220208';
-import { sleep } from './util.js?v=202612220208';
+import { merc, dbzOf, dbzToK, OFFSETS } from './asciiradar.js?v=202612230157';
+import { listScans, ridge, mosaicLayer } from './radarsrc.js?v=202612230157';
+import * as core from './nowcore.js?v=202612230157';
+import { legacy, legacyCall } from './nowold.js?v=202612230157';
+import { sleep } from './util.js?v=202612230157';
 
 const ROOT = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0';
 const EARTH_KM = 40075;

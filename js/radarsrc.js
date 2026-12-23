@@ -6,7 +6,7 @@
 //   N0S     single-site storm-relative velocity
 // Archive: IEM keeps the composite and single-site images; radar.py lists the scan times.
 
-import { OFFSETS } from './asciiradar.js?v=202612220208';
+import { OFFSETS } from './asciiradar.js?v=202612230157';
 
 const IEM = 'https://mesonet.agron.iastate.edu';
 export const PRODUCTS = ['MOSAIC', 'N0B', 'N0S'];
@@ -38,7 +38,7 @@ export function frames() {
 
 export async function listScans(radar, product, start, end) {
   const q = new URLSearchParams({ operation: 'list', radar, product, start: new Date(start).toISOString().slice(0, 19) + 'Z', end: new Date(end).toISOString().slice(0, 19) + 'Z' });
-  const r = await fetch(`${IEM}/json/radar.py?${q}`);
+  const r = await fetch(`${IEM}/json/radar.py?${q}`, { signal: AbortSignal.timeout(12e3) });
   if (!r.ok) throw new Error(`radar list ${r.status}`);
   const j = await r.json();
   return (j.scans || []).map(s => Date.parse(s.ts.length === 17 ? s.ts.replace('Z', ':00Z') : s.ts)).filter(Number.isFinite);
@@ -47,7 +47,7 @@ export async function listScans(radar, product, start, end) {
 // Nearest NEXRAD that has the product.
 export async function nearestSite(lat, lon, product) {
   const q = new URLSearchParams({ operation: 'available', lat: String(lat), lon: String(lon) });
-  const r = await fetch(`${IEM}/json/radar.py?${q}`);
+  const r = await fetch(`${IEM}/json/radar.py?${q}`, { signal: AbortSignal.timeout(12e3) });
   if (!r.ok) throw new Error(`radar sites ${r.status}`);
   const j = await r.json();
   const sites = (j.radars || []).filter(s => s.type === 'NEXRAD' && Number.isFinite(+s.lat))

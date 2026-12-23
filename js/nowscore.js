@@ -1,6 +1,6 @@
 // Keeps score of the nowcast. Each "rain in N minutes" call is stored and later checked against
 // the radar scans that followed. The old method's calls are kept next to it for comparison.
-import { load, save } from './store.js?v=202612220208';
+import { load, save } from './store.js?v=202612230157';
 
 const MIN = 60e3, DAY = 86400e3;
 const GRACE = 20;                       // a call is right if rain comes by its latest time + 20 min

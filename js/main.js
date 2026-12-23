@@ -1,29 +1,29 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612220208';
-import { load, save, settings, saveSettings } from './store.js?v=202612220208';
-import * as api from './api.js?v=202612220208';
-import * as P from './panels.js?v=202612220208';
-import * as audio from './audio.js?v=202612220208';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612220208';
-import { Grid, Screen } from './grid.js?v=202612220208';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612220208';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612220208';
-import { stormText, ltgText, cellLine, cellDetail } from './panels.js?v=202612220208';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612220208';
-import * as rsrc from './radarsrc.js?v=202612220208';
-import * as std from './radar.js?v=202612220208';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612220208';
-import * as score from './nowscore.js?v=202612220208';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612220208';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612220208';
-import * as ambient from './ambient.js?v=202612220208';
-import * as tk from './timekeep.js?v=202612220208';
-import * as wk from './work.js?v=202612220208';
-import * as nt from './notes.js?v=202612220208';
-import * as tools from './tools.js?v=202612220208';
-import * as wake from './wake.js?v=202612220208';
-import { shutter } from './shutter.js?v=202612220208';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612220208';
-import * as push from './push.js?v=202612220208';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612230157';
+import { load, save, settings, saveSettings } from './store.js?v=202612230157';
+import * as api from './api.js?v=202612230157';
+import * as P from './panels.js?v=202612230157';
+import * as audio from './audio.js?v=202612230157';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612230157';
+import { Grid, Screen } from './grid.js?v=202612230157';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612230157';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612230157';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612230157';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612230157';
+import * as rsrc from './radarsrc.js?v=202612230157';
+import * as std from './radar.js?v=202612230157';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612230157';
+import * as score from './nowscore.js?v=202612230157';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612230157';
+import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612230157';
+import * as ambient from './ambient.js?v=202612230157';
+import * as tk from './timekeep.js?v=202612230157';
+import * as wk from './work.js?v=202612230157';
+import * as nt from './notes.js?v=202612230157';
+import * as tools from './tools.js?v=202612230157';
+import * as wake from './wake.js?v=202612230157';
+import { shutter } from './shutter.js?v=202612230157';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612230157';
+import * as push from './push.js?v=202612230157';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -825,7 +825,7 @@ function fillerLine() {
     if (p.visibility?.value != null) opts.push(`VIS ${fmtDistance(p.visibility)}`);
   }
   const al = (state.alerts || []).filter(a => a.messageType !== 'Cancel');
-  opts.push(al.length ? `ALERTS ${al.map(a => a.event).join(', ')}` : 'ALERTS none active');
+  opts.push(alertsDown(state) || !state.alerts ? 'ALERTS not updating, check weather.gov' : al.length ? `ALERTS ${al.map(a => a.event).join(', ')}` : 'ALERTS none active');
   return opts[fillerIdx++ % opts.length];
 }
 function stepLog(maxLines) {
@@ -2008,7 +2008,8 @@ async function loadMeta() {
     if (token !== locToken) return false;
     state.errors.meta = e?.status === 404 ? 'outside NWS coverage' : e.message;
     log(e?.status === 404 ? 'Location is outside National Weather Service coverage.' : `NWS point lookup failed: ${e.message}`);
-    for (const k of ['obs', 'fc', 'hourly', 'alerts', 'afd', 'spc']) state.errors[k] = state.errors.meta;
+    for (const k of ['fc', 'hourly', 'afd']) state.errors[k] = state.errors.meta;
+    state.updated.meta = Date.now();
     invalidate();
     return false;
   }
@@ -2018,8 +2019,23 @@ function allAlerts() { return [...(state.areaAlerts || []), ...(state.alerts || 
 
 const jobs = {
   async obs() {
-    if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
-    state.obs = await api.getObservation(state.stations);
+    const { lat, lon } = state.loc;
+    try {
+      if (!state.stations) {
+        if (!state.meta) throw new Error(state.errors.meta || 'no stations');
+        state.stations = await api.getStations(state.meta.stationsUrl);
+      }
+      state.obs = await api.getObservation(state.stations);
+    } catch (e) {
+      // keep a station reading for an hour, then show the model's estimate, marked as one
+      const old = state.obs;
+      if (old && !old.est && Date.now() - new Date(old.p.timestamp) < 3600e3) throw e;
+      const est = await api.getEstimate(lat, lon).catch(() => { throw e; });
+      if (samePlace(state.loc, { lat, lon })) state.obs = est;
+      state.errors.station = e.message;
+      return;
+    }
+    delete state.errors.station;
   },
   async fc() { state.fc = await api.getForecast(state.meta.forecastUrl); },
   async hourly() { state.hourly = await api.getForecast(state.meta.hourlyUrl); },
@@ -2052,7 +2068,7 @@ const jobs = {
   async rainEst() { state.rainEst = await api.getRainEstimate(state.loc.lat, state.loc.lon); },
   async hist() {
     if (!state.stations) state.stations = await api.getStations(state.meta.stationsUrl);
-    const id = state.obs?.station?.id || state.stations[0]?.id;
+    const id = (!state.obs?.est && state.obs?.station?.id) || state.stations[0]?.id;
     state.hist = await api.getObsHistory(id);
   },
   async storm() {
@@ -2384,15 +2400,20 @@ async function run(key) {
 }
 
 let metaPromise = null;
+const NEEDS_META = ['fc', 'hourly', 'afd', 'areaAlerts', 'grid', 'hist', 'hwo'];
 async function tick(force = false) {
   if (!state.loc) return;
   if (!state.meta) {
-    if (!metaPromise) metaPromise = loadMeta().finally(() => { metaPromise = null; });
-    if (!(await metaPromise)) return;
+    // looked up alongside the rest: radar, alerts, rain and lightning only need the coordinates
+    if (!metaPromise && (force || Date.now() - (state.updated.meta || 0) > 30e3)) {
+      metaPromise = loadMeta().finally(() => { metaPromise = null; });
+      metaPromise.then(ok => { if (ok) { if (state.obs?.est || !state.obs) state.updated.obs = 0; tick(); } });
+    }
   }
   const now = Date.now();
   let obsRan = false;
   for (const key of Object.keys(EVERY)) {
+    if (!state.meta && (NEEDS_META.includes(key) || (key === 'obs' && metaPromise))) continue;
     if ((key === 'areaAlerts' || key === 'radar') && state.panel !== 'radar' && !clockOn) continue;
     if (key === 'grid' && state.panel !== 'meteo') continue;
     if (key === 'hist' && state.panel !== 'meteo' && !clockOn) continue;
@@ -2414,7 +2435,7 @@ async function tick(force = false) {
     if ((key === 'ltg' || key === 'ltgAll' || key === 'national') && !push.serverUrl()) continue;
     if (key === 'favAlerts' && !otherFavs().length) { state.favAlerts = null; continue; }
     const last = state.updated[key] || 0;
-    const wait = state.errors[key] ? Math.min(EVERY[key], 60e3) : EVERY[key];
+    const wait = state.errors[key] || (key === 'obs' && state.obs?.est) ? Math.min(EVERY[key], 60e3) : EVERY[key];
     if (force || now - last >= wait) { run(key); if (key === 'obs') obsRan = true; }
   }
   if (obsRan && !force) audio.refreshTick();
@@ -2534,7 +2555,7 @@ function saveFav(name) {
 const PANEL_CMDS = { BRIEF: 'brief', BRF: 'brief', MODELS: 'models', MODEL: 'models', MDL: 'models', SOUNDING: 'models', METEO: 'meteo', METEOGRAM: 'meteo', GRAPH: 'meteo', NOW: 'now', HOURLY: 'hourly', FORECAST: 'week', '7DAY': 'week', '7-DAY': 'week', WEEK: 'week', RADAR: 'radar', ALERTS: 'alerts', AFD: 'afd', DISCUSSION: 'afd', SPC: 'spc', LOC: 'loc', SYS: 'sys', SETTINGS: 'sys', HELP: 'help', '?': 'help' };
 
 function summary(panel) {
-  if (panel === 'now' && state.obs) return `${fmtTempC(state.obs.p.temperature)} ${state.obs.p.textDescription || ''}, station ${state.obs.station.id}`;
+  if (panel === 'now' && state.obs) return `${fmtTempC(state.obs.p.temperature)} ${state.obs.p.textDescription || ''}, ${state.obs.est ? 'model estimate' : `station ${state.obs.station.id}`}`;
   if (panel === 'week' && state.fc?.periods?.[0]) return `${state.fc.periods[0].name}: ${state.fc.periods[0].shortForecast}`;
   if (panel === 'alerts' && state.alerts) return state.alerts.length ? `${state.alerts.length} active: ${state.alerts.map(a => a.event).join(', ')}` : 'No active alerts';
   if (panel === 'spc' && state.spc) return `Day 1: ${state.spc.days[0].cat || 'no risk area'} at this location`;

@@ -29,7 +29,7 @@ export class Radar {
     if (path === '/status') return Response.json((await this.store.get('status')) || {});
     if (path !== '/outlook') return Response.json({ error: 'not found' }, { status: 404 });
     const { points } = await req.json(), now = Date.now(), outlooks = [];
-    const job = { left: MAX_FETCH };
+    const job = { left: MAX_FETCH, until: now + 20e3 };        // warnings wait for this, so never long
     let why = '', scan = null;
     try {
       const scans = await this.scans(now, job);
@@ -43,8 +43,10 @@ export class Radar {
   }
 
   async get(url, job) {
+    const ms = Math.min(8e3, job.until - Date.now());
+    if (ms < 200) throw new Error('radar too slow');
     if (job.left-- <= 0) throw new Error('request limit');
-    const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15000) });
+    const r = await fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(ms) });
     if (!r.ok) throw new Error(`radar ${r.status}`);
     return r;
   }

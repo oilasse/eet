@@ -1,22 +1,22 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612220208';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612220208';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612220208';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612220208';
-import { settings, CLOCK_LINES } from './store.js?v=202612220208';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612220208';
-import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612220208';
-import * as score from './nowscore.js?v=202612220208';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612220208';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612220208';
-import * as push from './push.js?v=202612220208';
-import * as tk from './timekeep.js?v=202612220208';
-import * as wk from './work.js?v=202612220208';
-import * as nt from './notes.js?v=202612220208';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612220208';
-export { modelsPanel } from './models.js?v=202612220208';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612230157';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612230157';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612230157';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612230157';
+import { settings, CLOCK_LINES } from './store.js?v=202612230157';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612230157';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612230157';
+import * as score from './nowscore.js?v=202612230157';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612230157';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612230157';
+import * as push from './push.js?v=202612230157';
+import * as tk from './timekeep.js?v=202612230157';
+import * as wk from './work.js?v=202612230157';
+import * as nt from './notes.js?v=202612230157';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612230157';
+export { modelsPanel } from './models.js?v=202612230157';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -25,6 +25,16 @@ function pending(state, key, label, w) {
   const err = state.errors[key];
   if (err && !state[key]) return wrap(`${label} unavailable: ${err}. Retrying.`, w, 'hi');
   return [...wrap(`Retrieving ${label.toLowerCase()}...`, w, 'mid'), [seg('', 'spin')]];
+}
+
+// True when NWS alerts have not been read for five minutes. An empty list then means nothing.
+export function alertsDown(state) {
+  return !!state.errors?.alerts && !(Date.now() - (state.ok?.alerts || 0) < 5 * 60e3);
+}
+function alertsDownLines(state, w) {
+  if (!alertsDown(state)) return [];
+  const t = state.ok?.alerts;
+  return [...wrap(`WARNINGS NOT UPDATING${t ? ` since ${fmtTime(new Date(t).toISOString())}` : ''}. The National Weather Service is not answering. Check weather.gov or local TV.`, w, 'inv'), blank()];
 }
 
 function needLoc(w) {
@@ -122,8 +132,7 @@ export function rainBar(o, w) {
 export function now(state, w) {
   if (!state.loc) return needLoc(w);
   const o = state.obs;
-  if (!o) return out([...head('Report EET-OBS:', 'Current Conditions'), ...pending(state, 'obs', 'Observation', w)]);
-  const p = o.p;
+  const p = o ? o.p : {};
   const isDay = !/\/night\//.test(p.icon || '');
   const feels = p.heatIndex?.value != null ? p.heatIndex : p.windChill?.value != null ? p.windChill : null;
   const gust = speedNum(p.windGust);
@@ -132,9 +141,12 @@ export function now(state, w) {
   const temp = fmtTempC(p.temperature);
   const ic = icon(p.textDescription, isDay).map(s => [seg(s, 'mid')]);
   const big = bigText(temp).map(s => [seg(s, 'hi')]);
-  const lines = [...head(`Report EET-OBS-${o.station.id}:`, 'Current Conditions')];
-  lines.push(...beside(ic, big, 2, w));
-  lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
+  const lines = [...head(o ? `Report EET-OBS-${o.station.id}:` : 'Report EET-OBS:', 'Current Conditions'), ...alertsDownLines(state, w)];
+  if (o) {
+    lines.push(...beside(ic, big, 2, w));
+    lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
+    if (o.est) lines.push(...wrap('Model estimate. No weather station could be read.', w, 'mid'));
+  } else lines.push(...pending(state, 'obs', 'Observation', w));
   const storm = stormText(state.storm);
   if (storm) lines.push(...wrap(storm, w, state.storm.none || state.storm.blocked ? 'mid' : 'hi'));
   const ol = outlookText(state.outlook);
@@ -155,10 +167,12 @@ export function now(state, w) {
     ...kv('Pressure', fmtPressure(p.barometricPressure?.value != null ? p.barometricPressure : p.seaLevelPressure), LW, 38),
     ...kv('Visibility', fmtDistance(p.visibility), LW, 38),
   ];
-  lines.push(...beside(facts, compass(calm ? null : p.windDirection?.value), 2, w));
-  lines.push(blank());
-  lines.push(...wrap(`Station ${o.station.id}, ${o.station.name}`, w, 'mid'));
-  lines.push(...wrap(`Observed ${fmtTime(p.timestamp, true)} (${ago(p.timestamp)})`, w, 'dim'));
+  if (o) {
+    lines.push(...beside(facts, compass(calm ? null : p.windDirection?.value), 2, w));
+    lines.push(blank());
+    lines.push(...wrap(o.est ? 'Source: Open-Meteo model' : `Station ${o.station.id}, ${o.station.name}`, w, 'mid'));
+    lines.push(...wrap(`${o.est ? 'Valid' : 'Observed'} ${fmtTime(p.timestamp, true)} (${ago(p.timestamp)})`, w, 'dim'));
+  }
   const next = state.fc?.periods?.[0];
   if (next) {
     lines.push(blank());
@@ -271,7 +285,7 @@ function bars(values, max, rows, full = '|', half = '.') {
 // Past 24 hours from the observing station: one column per hour.
 function history(state, w) {
   const h = state.hist;
-  const st = state.obs?.station?.id || '';
+  const st = (state.obs?.est ? state.stations?.[0]?.id : state.obs?.station?.id) || '';
   const lines = [[seg(`Past 24 hours, station ${st}`, 'hi')]];
   if (!h) return [...lines, ...wrap(state.errors.hist ? `History unavailable: ${state.errors.hist}. Retrying.` : 'Retrieving station history...', w, 'mid'), blank()];
   if (!h.length) return [...lines, ...wrap('No observations in the past 24 hours.', w, 'mid'), blank()];
@@ -461,13 +475,13 @@ export function meteo(state, w) {
 // ---------------------------------------------------------------- ALERTS
 export function alerts(state, w) {
   if (!state.loc) return needLoc(w);
-  const lines = [...head(`Bulletin EET-WWA-${state.meta?.zone || ''}:`, 'Watches, Warnings and Advisories')];
+  const lines = [...head(`Bulletin EET-WWA-${state.meta?.zone || ''}:`, 'Watches, Warnings and Advisories'), ...alertsDownLines(state, w)];
   if (!state.alerts) return out([...lines, ...pending(state, 'alerts', 'Alerts', w)]);
-  const checked = state.updated.alerts
-    ? wrap(`Checked ${fmtTime(new Date(state.updated.alerts).toISOString(), true)}. Checks every 60 seconds while this page is open.`, w, 'dim')
+  const checked = state.ok.alerts
+    ? wrap(`Last read ${fmtTime(new Date(state.ok.alerts).toISOString(), true)}. Checks every 60 seconds while this page is open.`, w, 'dim')
     : [];
   const favSection = savedPlaces(state, w);
-  if (!state.alerts.length) return out([...lines, ...wrap('No active alerts for this location.', w), blank(), ...favSection, ...checked]);
+  if (!state.alerts.length) return out([...lines, ...wrap(alertsDown(state) ? 'None were active when last read.' : 'No active alerts for this location.', w), blank(), ...favSection, ...checked]);
   for (const a of state.alerts) {
     const key = `a${a.id}`;
     const isWarn = /Warning$/.test(a.event || '');
@@ -661,6 +675,8 @@ export function brief(state, w) {
       const t = ascii(`${a.event}${a.ends || a.expires ? ` until ${fmtShort(a.ends || a.expires)}` : ''}`).toUpperCase();
       lines.push([seg(` ${t} `.slice(0, w), /Warning$/.test(a.event) ? 'inv' : 'hi', 'tab:alerts')]);
     }
+  } else if (alertsDown(state)) {
+    lines.push(...alertsDownLines(state, w));
   } else if (state.alerts) {
     lines.push(L(seg('No active alerts', 'mid')));
   }
@@ -1101,12 +1117,15 @@ function healthLines(state, w) {
   const row = (k, v, c) => lines.push(...flow([seg(k.padEnd(15), 'dim'), seg(v, c || 'hi')], w));
   const log = [...(h.log || [])].reverse();
   const late = h.beat && Date.now() - h.beat > 10 * 60e3;
+  const nwsOld = h.nws && Date.now() - h.nws > 10 * 60e3;
   const bad = !h.subscribed || !h.registered ? 'This device is not registered. Tap ON above to register it again.'
     : late ? 'The server has stopped checking the weather. Warnings may not arrive.'
+      : nwsOld ? 'The server cannot read NWS warnings. They may not arrive.'
       : h.retrying ? `${h.retrying} reminder${h.retrying === 1 ? '' : 's'} failed to send and ${h.retrying === 1 ? 'is' : 'are'} being tried again.`
         : log[0] && !log[0].ok ? 'The last push failed.' : '';
   if (bad) lines.push(...wrap(bad, w, 'inv')); else row('Status', 'OK');
   if (h.beat) row('Weather check', ago(h.beat), late ? 'inv' : 'hi');
+  if (h.nws) row('NWS warnings', `last read ${ago(h.nws)}`, Date.now() - h.nws > 10 * 60e3 ? 'inv' : 'hi');
   if (h.rain?.at) row('Rain pushes', h.rain.ok ? `from radar, ${ago(h.rain.at)}` : `model only (${ascii(h.rain.why || 'no radar')})`, h.rain.ok ? 'hi' : 'mid');
   row('Reminders set', h.queued ? `${h.queued}, next ${whenText(h.next)}` : 'none');
   if (!log.length) row('Recent pushes', 'none recorded yet', 'mid');

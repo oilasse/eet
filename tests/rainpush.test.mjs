@@ -89,6 +89,18 @@ test('radar down: the model alone still warns', async () => {
   radar = 'ok'; model = 0;
 });
 
+test('radar that hangs holds the run up for seconds, not minutes', async () => {
+  clock = T0;
+  const { env } = await server(), orig = globalThis.fetch, now = Date.now, real = performance.now.bind(performance), r0 = real();
+  Date.now = () => clock + (real() - r0);
+  globalThis.fetch = (u, o) => (String(u).includes('tile.py') ? new Promise((_, no) => o.signal.addEventListener('abort', () => no(o.signal.reason))) : orig(u, o));
+  const awake = setInterval(() => {}, 1000);              // abort timers alone don't keep Node running
+  await worker.runChecks(env, clock);
+  clearInterval(awake);
+  Date.now = now; globalThis.fetch = orig;
+  assert.ok(real() - r0 < 24e3, `${Math.round(real() - r0)} ms`);
+});
+
 test('wording', () => {
   const o = { ready: true, wet: false, steps: Array.from({ length: 25 }, (_, i) => ({ m: i * 5, p: 0 })), start: { lo: 20, hi: 30, p: 0.72 }, trend: 'down', heavyAt: null };
   assert.deepEqual(worker.rainPush(o, 'Home'), { title: 'Rain in 20-30 min - Home', body: '70% chance, weakening. From radar.' });

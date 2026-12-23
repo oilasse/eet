@@ -6,7 +6,7 @@
 //   geocoding-api.open-meteo.com  place and ZIP search
 //   the EET push server        national and tropical summary for BRIEF (sources without CORS)
 
-import { sleep } from './util.js?v=202612220208';
+import { sleep } from './util.js?v=202612230157';
 
 const NWS = 'https://api.weather.gov';
 const SPC_GIS = 'https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/SPC_wx_outlks/MapServer';
@@ -22,20 +22,33 @@ export class HttpError extends Error {
 }
 
 export async function getRide(lat, lon) {
-  const { omRideUrl, rideHours } = await import('./ride.js?v=202612220208');
+  const { omRideUrl, rideHours } = await import('./ride.js?v=202612230157');
   return { hours: rideHours(await getJSON(omRideUrl(lat, lon, 2))) };
 }
 export async function getAir(lat, lon) {
-  const { omAirUrl, airHours } = await import('./ride.js?v=202612220208');
+  const { omAirUrl, airHours } = await import('./ride.js?v=202612230157');
   return { hours: airHours(await getJSON(omAirUrl(lat, lon))) };
+}
+
+// A source that never answers must not hold anything up: every request gives up after 12 s.
+const LIMIT = 12e3;
+async function timed(url) {
+  const c = new AbortController();
+  const t = setTimeout(() => c.abort(), LIMIT);
+  try {
+    const r = await fetch(url, { signal: c.signal });
+    if (!r.ok) throw new HttpError(r.status, url);
+    return await r.arrayBuffer();
+  } catch (e) {
+    if (c.signal.aborted) throw new Error('no answer');
+    throw e;
+  } finally { clearTimeout(t); }
 }
 
 async function getJSON(url, { retries = 1 } = {}) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const r = await fetch(url);
-      if (!r.ok) throw new HttpError(r.status, url);
-      return await r.json();
+      return JSON.parse(new TextDecoder().decode(await timed(url)));
     } catch (e) {
       const permanent = e instanceof HttpError && e.status >= 400 && e.status < 500 && e.status !== 429;
       if (permanent || attempt >= retries) throw e;
@@ -77,22 +90,32 @@ export async function getStations(url) {
   }));
 }
 
-// Latest observation from the nearest station that has a recent temperature.
+// Latest observation from the nearest station that has a recent temperature. The stations are
+// asked together, so one that hangs doesn't delay the others.
 export async function getObservation(stations) {
-  let fallback = null;
-  for (const st of stations.slice(0, 4)) {
-    try {
-      const j = await getJSON(`${NWS}/stations/${st.id}/observations/latest`, { retries: 0 });
-      const p = j.properties;
-      const age = Date.now() - new Date(p.timestamp).getTime();
-      const ok = p.temperature?.value != null && age < 2 * 3600e3;
-      const obs = { station: st, p };
-      if (ok) return obs;
-      if (!fallback) fallback = obs;
-    } catch { /* try the next station */ }
-  }
-  if (fallback) return fallback;
-  throw new Error('No station reporting');
+  const got = await Promise.all(stations.slice(0, 4).map(st => getJSON(`${NWS}/stations/${st.id}/observations/latest`, { retries: 0 })
+    .then(j => ({ station: st, p: j.properties }), () => null)));
+  const age = o => Date.now() - new Date(o.p.timestamp).getTime();
+  const best = got.find(o => o && o.p.temperature?.value != null && age(o) < 2 * 3600e3);
+  if (best) return best;
+  throw new Error('no station reporting');
+}
+
+// Conditions now from Open-Meteo's models, in the shape of an NWS observation, for when no
+// station can be read. `est` marks it as an estimate.
+const WMO = [[0, 'Clear'], [1, 'Mostly Clear'], [2, 'Partly Cloudy'], [3, 'Overcast'], [48, 'Fog'], [57, 'Drizzle'], [61, 'Light Rain'], [63, 'Rain'], [65, 'Heavy Rain'], [67, 'Freezing Rain'], [77, 'Snow'], [80, 'Light Rain Showers'], [81, 'Rain Showers'], [82, 'Heavy Rain Showers'], [86, 'Snow Showers'], [99, 'Thunderstorms']];
+export async function getEstimate(lat, lon) {
+  const c = (await getJSON(omUrl(OM, lat, lon, { current: 'temperature_2m,relative_humidity_2m,dew_point_2m,weather_code,is_day,pressure_msl,wind_speed_10m,wind_direction_10m,wind_gusts_10m' }))).current;
+  const q = v => ({ value: v ?? null }), kmh = v => ({ value: v ?? null, unitCode: 'wmoUnit:km_h-1' }), pa = v => ({ value: v == null ? null : v * 100, unitCode: 'wmoUnit:Pa' }), none = { value: null };
+  if (c?.temperature_2m == null) throw new Error('no estimate');
+  return { est: true, station: { id: 'MODEL', name: 'Open-Meteo' }, p: {
+    timestamp: new Date(c.time * 1000).toISOString(),
+    textDescription: (WMO.find(([k]) => c.weather_code <= k) || [0, ''])[1],
+    icon: c.is_day ? '/day/' : '/night/',
+    temperature: { value: c.temperature_2m, unitCode: 'wmoUnit:degC' }, dewpoint: { value: c.dew_point_2m ?? null, unitCode: 'wmoUnit:degC' },
+    relativeHumidity: q(c.relative_humidity_2m), windDirection: q(c.wind_direction_10m), windSpeed: kmh(c.wind_speed_10m), windGust: kmh(c.wind_gusts_10m),
+    barometricPressure: pa(c.pressure_msl), seaLevelPressure: pa(c.pressure_msl), visibility: none, heatIndex: none, windChill: none,
+  } };
 }
 
 // Observations from one station over the past 24 hours, oldest first.
@@ -353,9 +376,7 @@ export async function getLightning(server, lat, lon) {
 
 export async function getLightningAll(server) {
   if (!server) throw new Error('no push server set');
-  const r = await fetch(`${server}/lightning.bin`);
-  if (!r.ok) throw new HttpError(r.status, `${server}/lightning.bin`);
-  const dv = new DataView(await r.arrayBuffer());
+  const dv = new DataView(await timed(`${server}/lightning.bin`));
   const n = dv.getUint32(0, true);
   const out = new Array(n);
   for (let i = 0; i < n; i++) {

@@ -129,7 +129,9 @@ test('a warning that fails to send goes out at the next check, once', async () =
   await worker.runChecks(env, Date.now() + 120e3);
   await worker.runChecks(env, Date.now() + 240e3);
   assert.equal(delivered.length, 1);
-  assert.ok((await P.health()).beat > 0, 'heartbeat');
+  const h = await P.health();
+  assert.ok(h.beat > 0, 'heartbeat');
+  assert.ok(h.nws > 0, 'warnings were read');
 });
 
 test('a dead subscription is dropped', async () => {

@@ -128,5 +128,39 @@ test('the app in a browser', { skip }, async t => {
         await ctx.close();
       });
     }
+    // The NWS stops answering during a storm: radar, rain and lightning must carry on, the
+    // conditions fall back to an estimate, and EET must not imply that there are no warnings.
+    for (const how of ['hangs', 'errors']) {
+      await t.test(`NWS ${how}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+        await ctx.route(u => !u.href.startsWith(base), r => {
+          const u = r.request().url(), headers = { 'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json' };
+          if (u.includes('api.weather.gov')) return how === 'hangs' ? undefined : r.fulfill({ status: 503, body: '{}', headers });
+          if (u.includes('/json/radar.py')) return r.fulfill({ body: JSON.stringify(RADAR_LIST(u)), headers });
+          if (/tile\.py\/1\.0\.0\/(ridge::USCOMP|nexrad-n0q)/.test(u)) return r.fulfill({ body: radarTile(u), headers: { ...headers, 'Content-Type': 'image/png' } });
+          if (u.includes('current=')) return r.fulfill({ body: JSON.stringify({ current: { time: NOW / 1000, temperature_2m: 15, relative_humidity_2m: 93, dew_point_2m: 14, weather_code: 95, is_day: 0, pressure_msl: 1009, wind_speed_10m: 30, wind_direction_10m: 200, wind_gusts_10m: 55 } }), headers });
+          return r.fulfill({ status: 503, body: '{}', headers });
+        });
+        const pg = await ctx.newPage(), errors = [];
+        pg.on('pageerror', e => errors.push(e.stack || String(e)));
+        await pg.clock.install({ time: NOW });
+        await ctx.addInitScript(() => localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })));
+        await pg.goto(base);
+        const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+        for (let i = 0; i < 30 && !/ain (possible )?in/.test(await text()); i++) { await pg.clock.runFor(300); await new Promise(z => setTimeout(z, 100)); }
+        assert.match(await text(), /ain (possible )?in [\d~-]+ min/, 'the rain forecast does not wait for the NWS');
+        for (let i = 0; i < 60 && !(/WARNINGS NOT/.test(await text()) && /59F/.test(await text())); i++) { await pg.clock.runFor(2000); await new Promise(z => setTimeout(z, 30)); }
+        if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/nws-${how}.png` });
+        const now = await text();
+        assert.match(now, /WARNINGS NOT UPDATING/);
+        assert.match(now, /Model estimate/);
+        assert.match(now, /59F/);
+        await pg.locator('[data-a="group:ALERT"]').first().click();
+        await pg.clock.runFor(700);
+        assert.doesNotMatch(await text(), /No active alerts/);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
   } finally { await browser.close(); srv.close(); }
 });

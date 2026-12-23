@@ -166,6 +166,7 @@ export class Reminders {
     const b = await req.json().catch(() => ({}));
     if (url.pathname === '/beat') {                 // the two-minute weather check ran
       await this.state.storage.put('beat', Date.now());
+      if (b.nws) await this.state.storage.put('nws', Date.now());      // every place's warnings were read
       return Response.json({ ok: true });
     }
     const dev = String(b.dev || '').replace(/[^\w]/g, '');
@@ -179,6 +180,7 @@ export class Reminders {
       return Response.json({
         log: (await this.state.storage.get(`h:${dev}`)) || [],
         beat: (await this.state.storage.get('beat')) || 0,
+        nws: (await this.state.storage.get('nws')) || 0,
         queued: items.length,
         next: items.length ? Math.min(...items.map(dueAt)) : 0,
         retrying: items.filter(x => x.tries).length,

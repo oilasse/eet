@@ -3,8 +3,8 @@
 // local copy for display (and for ringing timers while EET is open) and syncs with the server.
 // Countdowns are local only.
 
-import { load, save, settings } from './store.js?v=202612220208';
-import * as push from './push.js?v=202612220208';
+import { load, save, settings } from './store.js?v=202612230157';
+import * as push from './push.js?v=202612230157';
 
 export const DOWS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const DOW_ALIASES = { SUNDAY: 0, MONDAY: 1, TUESDAY: 2, WEDNESDAY: 3, THURSDAY: 4, FRIDAY: 5, SATURDAY: 6, TUES: 2, WEDS: 3, THUR: 4, THURS: 4 };

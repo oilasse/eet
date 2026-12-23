@@ -75,8 +75,11 @@ function localParts(ms, tz) {
   return { date: `${o.year}-${o.month}-${o.day}`, h: +o.hour % 24, mi: +o.minute };
 }
 
+// Sources that hang must not hold up warnings: every read gives up after 10 s.
+const soon = () => AbortSignal.timeout(10e3);
+
 async function get(url) {
-  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/json' } });
+  const r = await fetch(url, { signal: soon(), headers: { 'User-Agent': UA, Accept: 'application/json' } });
   if (!r.ok) throw new Error(`${r.status} ${url}`);
   return r.json();
 }
@@ -157,7 +160,9 @@ export function warningBody(alert, place, now = Date.now(), tz) {
 // ------------------------------------------------------------------ data
 async function nwsAlerts(place) {
   const url = `https://api.weather.gov/alerts/active?point=${place.lat.toFixed(4)},${place.lon.toFixed(4)}`;
-  const r = await fetch(url, { headers: { 'User-Agent': UA, Accept: 'application/geo+json' } });
+  const ask = () => fetch(url, { signal: soon(), headers: { 'User-Agent': UA, Accept: 'application/geo+json' } });
+  let r = await ask().catch(() => null);
+  if (!r || r.status >= 500) r = await ask();               // one more try, warnings matter most
   if (!r.ok) throw new Error(`NWS ${r.status}`);
   const j = await r.json();
   return (j.features || []).map(f => f.properties);
@@ -169,7 +174,7 @@ async function soonPrecip(place) {
     minutely_15: 'precipitation,snowfall', forecast_minutely_15: '12', past_minutely_15: '1',
     timeformat: 'unixtime', timezone: 'GMT',
   });
-  const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { headers: { 'User-Agent': UA } });
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?${q}`, { signal: soon(), headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`Open-Meteo ${r.status}`);
   const j = await r.json();
   return j.minutely_15;
@@ -421,7 +426,7 @@ export async function runChecks(env, now = Date.now()) {
     }
     if (changed) await env.SUBS.put(key, JSON.stringify(rec));
   }
-  try { await remStub(env)?.fetch('https://do/beat', { method: 'POST', body: '{}' }); } catch { /* health only */ }
+  try { await remStub(env)?.fetch('https://do/beat', { method: 'POST', body: JSON.stringify({ nws: list.length > 0 && alerts.size === list.length }) }); } catch { /* health only */ }
   return { subs: records.length, places: list.length, sent };
 }
 
@@ -436,7 +441,7 @@ function cleanPlaces(list) {
 let cellsMem = null;
 async function getCellsJSON() {
   if (cellsMem && Date.now() - cellsMem.at < 60e3) return cellsMem.data;
-  const r = await fetch(CELLS_URL, { headers: { 'User-Agent': 'EET push server (github.com/oilasse/eet)' } });
+  const r = await fetch(CELLS_URL, { signal: soon(), headers: { 'User-Agent': 'EET push server (github.com/oilasse/eet)' } });
   if (!r.ok) throw new Error(`IEM ${r.status}`);
   const data = await r.json();
   cellsMem = { at: Date.now(), data };
