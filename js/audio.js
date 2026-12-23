@@ -1,7 +1,7 @@
 // All sounds are synthesized with Web Audio; the repo ships no audio files.
 // Browsers (iOS in particular) keep audio locked until the first tap or key press.
 
-import { settings } from './store.js?v=202612230157';
+import { settings } from './store.js?v=202612230221';
 
 let ctx = null;
 let master = null;

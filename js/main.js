@@ -1,29 +1,29 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612230157';
-import { load, save, settings, saveSettings } from './store.js?v=202612230157';
-import * as api from './api.js?v=202612230157';
-import * as P from './panels.js?v=202612230157';
-import * as audio from './audio.js?v=202612230157';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612230157';
-import { Grid, Screen } from './grid.js?v=202612230157';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612230157';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612230157';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612230157';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612230157';
-import * as rsrc from './radarsrc.js?v=202612230157';
-import * as std from './radar.js?v=202612230157';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612230157';
-import * as score from './nowscore.js?v=202612230157';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612230157';
-import { skyScene, skyFromObs, moonPhase, moonName, moonLit } from './clockscene.js?v=202612230157';
-import * as ambient from './ambient.js?v=202612230157';
-import * as tk from './timekeep.js?v=202612230157';
-import * as wk from './work.js?v=202612230157';
-import * as nt from './notes.js?v=202612230157';
-import * as tools from './tools.js?v=202612230157';
-import * as wake from './wake.js?v=202612230157';
-import { shutter } from './shutter.js?v=202612230157';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612230157';
-import * as push from './push.js?v=202612230157';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612230221';
+import { load, save, settings, saveSettings } from './store.js?v=202612230221';
+import * as api from './api.js?v=202612230221';
+import * as P from './panels.js?v=202612230221';
+import * as audio from './audio.js?v=202612230221';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612230221';
+import { Grid, Screen } from './grid.js?v=202612230221';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612230221';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612230221';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612230221';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612230221';
+import * as rsrc from './radarsrc.js?v=202612230221';
+import * as std from './radar.js?v=202612230221';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612230221';
+import * as score from './nowscore.js?v=202612230221';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612230221';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612230221';
+import * as ambient from './ambient.js?v=202612230221';
+import * as tk from './timekeep.js?v=202612230221';
+import * as wk from './work.js?v=202612230221';
+import * as nt from './notes.js?v=202612230221';
+import * as tools from './tools.js?v=202612230221';
+import * as wake from './wake.js?v=202612230221';
+import { shutter } from './shutter.js?v=202612230221';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612230221';
+import * as push from './push.js?v=202612230221';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -979,7 +979,7 @@ function drawClock(G) {
   // conditions panel lines
   const info = [];
   const p = state.obs?.p;
-  if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'hi')]);
+  if (p) info.push([seg(`${fmtTempC(p.temperature)}  ${ascii(localSky(state).text)}`.trim(), 'hi')]);
   // urgent weather first, so a full panel never cuts it off
   const ol = outlookText(state.outlook);
   if (ol && !/No rain/.test(ol)) info.push([seg(ol, 'hi')]);
@@ -1021,7 +1021,7 @@ function drawClock(G) {
   const skyOpts = (w, h) => ({
     w, h, now: Date.now(), night,
     sun: state.loc ? sunTimes(state.loc.lat, state.loc.lon) : null,
-    sky: skyFromObs(p),
+    sky: localSky(state),
     windFrom: p?.windDirection?.value ?? null,
     windMph: p?.windSpeed?.value != null ? p.windSpeed.value / 1.609 : 5,
     ltgNear: !!state.ltg?.nearest,
@@ -1248,7 +1248,7 @@ function drawAlarm(G) {
   r++;
   ctr(alarm.shift ? `EARLY BY ${alarm.shift.min} MIN: ${alarm.shift.label}` : 'WAKE ALARM', 'hi');
   const p = state.obs?.p;
-  if (p) ctr(`${fmtTempC(p.temperature)}  ${ascii(p.textDescription || '')}`.trim(), 'mid');
+  if (p) ctr(`${fmtTempC(p.temperature)}  ${ascii(localSky(state).text)}`.trim(), 'mid');
   r += 2;
   const sn = '[ SNOOZE 9 MIN ]', ds = '[ DISMISS ]';
   const c = Math.floor((cols - sn.length - ds.length - 3) / 2);
@@ -1625,7 +1625,7 @@ async function worldCommand(C, arg, A) {
 // Night ambience: runs in clock mode between sunset and sunrise when turned on.
 function ambientCond() {
   const p = state.obs?.p;
-  const sky = skyFromObs(p);
+  const sky = localSky(state);
   const kmh = v => (v == null ? 0 : v / 1.609);
   const windMph = kmh(p?.windSpeed?.value), gustMph = kmh(p?.windGust?.value) || windMph;
   const tempF = p?.temperature?.value != null ? p.temperature.value * 9 / 5 + 32 : 60;

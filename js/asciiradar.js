@@ -3,8 +3,8 @@
 // selected location. Coordinates are normalized Web Mercator (0..1 across the world).
 
 /* global topojson */
-import { seg } from './text.js?v=202612230157';
-import { mosaicDbz, dbzToK, dbzOf } from './n0q.js?v=202612230157';
+import { seg } from './text.js?v=202612230221';
+import { mosaicDbz, dbzToK, dbzOf } from './n0q.js?v=202612230221';
 export { dbzToK, dbzOf };
 
 export const OFFSETS = [30, 25, 20, 15, 10, 5, 0];

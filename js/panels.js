@@ -1,22 +1,23 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612230157';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612230157';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612230157';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612230157';
-import { settings, CLOCK_LINES } from './store.js?v=202612230157';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612230157';
-import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612230157';
-import * as score from './nowscore.js?v=202612230157';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612230157';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612230157';
-import * as push from './push.js?v=202612230157';
-import * as tk from './timekeep.js?v=202612230157';
-import * as wk from './work.js?v=202612230157';
-import * as nt from './notes.js?v=202612230157';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612230157';
-export { modelsPanel } from './models.js?v=202612230157';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612230221';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612230221';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612230221';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612230221';
+import { settings, CLOCK_LINES } from './store.js?v=202612230221';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612230221';
+import { localSky } from './clockscene.js?v=202612230221';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612230221';
+import * as score from './nowscore.js?v=202612230221';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612230221';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612230221';
+import * as push from './push.js?v=202612230221';
+import * as tk from './timekeep.js?v=202612230221';
+import * as wk from './work.js?v=202612230221';
+import * as nt from './notes.js?v=202612230221';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612230221';
+export { modelsPanel } from './models.js?v=202612230221';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -139,12 +140,13 @@ export function now(state, w) {
   const calm = p.windSpeed?.value === 0;
   const wind = calm ? 'Calm' : `${dir16(p.windDirection?.value)} ${fmtSpeed(p.windSpeed)}${gust ? `, gusts ${gust}` : ''}`;
   const temp = fmtTempC(p.temperature);
-  const ic = icon(p.textDescription, isDay).map(s => [seg(s, 'mid')]);
+  const sky = localSky(state);
+  const ic = icon(sky.text, isDay).map(s => [seg(s, 'mid')]);
   const big = bigText(temp).map(s => [seg(s, 'hi')]);
   const lines = [...head(o ? `Report EET-OBS-${o.station.id}:` : 'Report EET-OBS:', 'Current Conditions'), ...alertsDownLines(state, w)];
   if (o) {
     lines.push(...beside(ic, big, 2, w));
-    lines.push(...wrap(ascii(p.textDescription || 'No description'), w, 'hi'));
+    lines.push(...wrap(ascii(sky.text || 'Sky not reported by the station'), w, 'hi'));
     if (o.est) lines.push(...wrap('Model estimate. No weather station could be read.', w, 'mid'));
   } else lines.push(...pending(state, 'obs', 'Observation', w));
   const storm = stormText(state.storm);

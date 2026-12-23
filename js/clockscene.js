@@ -3,7 +3,7 @@
 // by observed cover drifting with the wind, falling rain or snow, fog banks, and a lightning
 // flash when lightning is within 30 miles. Returns an array of rows of {t, c} segments.
 
-import { seg } from './text.js?v=202612230157';
+import { seg } from './text.js?v=202612230221';
 
 const SYNODIC = 29.530588853;
 const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
@@ -37,6 +37,27 @@ export function skyFromObs(p) {
   else if (/rain|drizzle|shower/i.test(pw)) wx = 'rain';
   else if (/fog|mist|haze|smoke/i.test(pw)) wx = 'fog';
   return { cover, wx, heavy: /heavy/i.test(pw) || wx === 'storm' };
+}
+
+// The sky at the location itself. The station can be miles away, an hour old or not report the
+// sky at all, so radar over the location decides whether it is raining. `text` is a short
+// description: the station's own words unless radar disagrees with them or they are blank.
+export function localSky(state, now = Date.now()) {
+  const p = state.obs?.p, o = state.outlook, sky = skyFromObs(p), said = p?.textDescription || '';
+  const obsWet = sky.wx === 'rain' || sky.wx === 'storm';
+  const res = { ...sky, text: said };
+  if (!o?.steps?.length || now - o.at > 12 * 60e3) return res;
+  if (o.wet || (o.start && o.start.hi <= 5 && o.start.p >= 0.5)) {
+    const mi = state.ltg?.nearest?.mi, thunder = mi != null && mi <= 10;
+    const cold = sky.wx === 'snow' || (p?.temperature?.value != null && p.temperature.value <= 0);
+    res.wx = cold ? 'snow' : thunder ? 'storm' : 'rain';
+    res.heavy = !!(o.heavyNow || (!o.wet && o.heavyAt != null && o.heavyAt <= 5));
+    res.cover = 4;
+    if (!obsWet && sky.wx !== 'snow') res.text = cold ? 'Snow' : thunder ? 'Thunderstorm' : res.heavy ? 'Heavy Rain' : 'Rain';
+  } else if (obsWet && Math.max(...o.steps.slice(0, 2).map(q => q.p)) < 0.1 && now - Date.parse(p.timestamp) > 20 * 60e3) {
+    res.wx = null; res.heavy = false; res.cover = Math.max(3, sky.cover); res.text = 'Cloudy';      // it has moved on
+  }
+  return res;
 }
 
 // small deterministic noise

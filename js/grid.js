@@ -2,7 +2,7 @@
 // character, a CSS class and an optional click action. Rows are rendered as runs of
 // identical class/action, and only rows whose HTML changed are written to the DOM.
 
-import { fit } from './text.js?v=202612230157';
+import { fit } from './text.js?v=202612230221';
 
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
 const esc = s => s.replace(/[&<>"]/g, c => ESC[c]);

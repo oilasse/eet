@@ -99,3 +99,20 @@ test('scorekeeping: right, wrong, missed, unreadable', async () => {
   assert.equal(S.summary('new').missed, 1, 'rain while EET was closed is not a miss');
   assert.match(S.scoreText('new'), /^50% right \(1 of 2\)/);
 });
+
+test('the clock follows the rain over the location, not only the station', async () => {
+  const { localSky } = await app('clockscene');
+  const now = 1e12, obs = (textDescription, min = 5, c = 17) => ({ p: { textDescription, timestamp: new Date(now - min * MIN).toISOString(), temperature: { value: c } } });
+  const radar = (p, x = {}) => ({ at: now, wet: p >= 0.5, steps: [{ m: 0, p }, { m: 5, p }], start: null, heavyNow: false, heavyAt: null, ...x });
+  const sky = (o, r, ltg) => { const q = localSky({ obs: o, outlook: r, ltg }, now); return [q.wx, q.heavy, q.text]; };
+  assert.deepEqual(sky(obs(''), radar(0.9)), ['rain', false, 'Rain'], 'station blank, raining on radar');
+  assert.deepEqual(sky(obs('Cloudy'), radar(0.9, { heavyNow: true })), ['rain', true, 'Heavy Rain']);
+  assert.deepEqual(sky(obs(''), radar(0.2, { start: { lo: 0, hi: 5, p: 0.8 } })), ['rain', false, 'Rain'], 'starting now');
+  assert.equal(sky(obs(''), radar(0.9), { nearest: { mi: 4 } })[0], 'storm');
+  assert.equal(sky(obs('', 5, -2), radar(0.9))[0], 'snow');
+  assert.equal(sky(obs('Rain', 50), radar(0))[0], null, 'old station rain, clear radar');
+  assert.equal(sky(obs('Light Drizzle', 5), radar(0))[0], 'rain', 'fresh drizzle that radar misses stays');
+  assert.equal(sky(obs(''), { ...radar(0.9), at: now - 20 * MIN })[0], null, 'old radar is not used');
+  assert.equal(sky(obs('Rain'), null)[0], 'rain');
+  assert.equal(localSky({}, now).wx, null);
+});
