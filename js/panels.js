@@ -1,23 +1,24 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine } from './util.js?v=202612230221';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612230221';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612230221';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612230221';
-import { settings, CLOCK_LINES } from './store.js?v=202612230221';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612230221';
-import { localSky } from './clockscene.js?v=202612230221';
-import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612230221';
-import * as score from './nowscore.js?v=202612230221';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612230221';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612230221';
-import * as push from './push.js?v=202612230221';
-import * as tk from './timekeep.js?v=202612230221';
-import * as wk from './work.js?v=202612230221';
-import * as nt from './notes.js?v=202612230221';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612230221';
-export { modelsPanel } from './models.js?v=202612230221';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine, wallClock } from './util.js?v=202612250415';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612250415';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612250415';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612250415';
+import { settings, CLOCK_LINES } from './store.js?v=202612250415';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612250415';
+import { localSky } from './clockscene.js?v=202612250415';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612250415';
+import * as score from './nowscore.js?v=202612250415';
+import { holidayAt, nextHoliday } from './holidays.js?v=202612250415';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612250415';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612250415';
+import * as push from './push.js?v=202612250415';
+import * as tk from './timekeep.js?v=202612250415';
+import * as wk from './work.js?v=202612250415';
+import * as nt from './notes.js?v=202612250415';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612250415';
+export { modelsPanel } from './models.js?v=202612250415';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -1220,6 +1221,14 @@ export function time(state, w) {
     lines.push(...flow([seg(tk.countdownText(c), tk.daysUntil(c.date) >= 0 ? 'hi' : 'dim'), seg(c.date, 'dim'), btn('X', `cmd:COUNTDOWN REMOVE ${i + 1}`)], w));
   });
   lines.push(blank());
+  const hs = settings.holidays, wall = wallClock();
+  lines.push(...flow([seg('Holidays on the clock', 'mid'), btn('ON', 'cmd:HOLIDAYS ON', hs.on), btn('OFF', 'cmd:HOLIDAYS OFF', !hs.on)], w));
+  const hd = holidayAt(wall, hs.own), nh = nextHoliday(wall, hs.own);
+  if (hd) lines.push(L(seg(`Today: ${hd.name}`, 'hi')));
+  if (nh) lines.push(L(seg(`Next: ${nh.name} in ${nh.days} day${nh.days === 1 ? '' : 's'}`)));
+  hs.own.forEach((h, i) => lines.push(...flow([seg(`${h.m}/${h.d}`.padEnd(6), 'dim'), seg(h.name, 'hi'), btn('X', `cmd:HOLIDAY REMOVE ${i + 1}`)], w)));
+  lines.push(...wrap('HOLIDAY ADD 3/14 Pi Day adds your own date. HOLIDAY TEST HALLOWEEN previews one.', w, 'dim'));
+  lines.push(blank());
   lines.push(L(seg('World clocks', 'mid')));
   const wc = settings.worldClocks || [];
   if (!wc.length) lines.push(L(seg('None. WORLD ADD TOKYO', 'dim')));
@@ -1312,6 +1321,9 @@ export function help(state, w) {
     ['REMIND 3:30 PM|20 MIN|TOMORROW 9 AM <text>', 'Push reminder'],
     ['REMIND DAILY|WEEKDAYS 8 AM <text>', 'Repeating reminder (also WEEKLY MON)'],
     ['TIMER 25 MIN|8 PM <label> [WARN 10]', 'Timer, with a warning before it ends'],
+    ['HOLIDAYS ON / OFF', 'Holiday greetings and decorations on the clock'],
+    ['HOLIDAY ADD 3/14 Pi Day', 'Your own holiday or birthday, every year'],
+    ['HOLIDAY TEST HALLOWEEN', 'Preview a holiday on the clock'],
     ['COUNTDOWN 1/8 <text>', 'Days until a date (clock ticker too)'],
     ['TIME', 'Reminders, timers and countdowns'],
     ['TIME <city>', 'Time there; WORLD ADD <city>, WORLD REMOVE n'],

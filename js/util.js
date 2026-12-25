@@ -110,6 +110,17 @@ export function clockParts(ms = Date.now()) {
   return { h: p[0], m: p[1], s: p[2], ampm: p[3] };
 }
 
+// Local date and time at the location, packed as if it were UTC
+export function wallClock(ms = Date.now()) {
+  const p = Object.fromEntries(partsOf(ms).map(x => [x.type, +x.value]));
+  return Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute, p.second);
+}
+function partsOf(ms) {
+  const o = { hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' };
+  try { return new Intl.DateTimeFormat('en-US', { timeZone: tz, ...o }).formatToParts(new Date(ms)); }
+  catch { return new Intl.DateTimeFormat('en-US', o).formatToParts(new Date(ms)); }
+}
+
 export function dateLine(ms = Date.now()) {
   return df({ weekday: 'short', month: 'short', day: 'numeric' }).format(new Date(ms)).replace(',', '');
 }

@@ -162,5 +162,46 @@ test('the app in a browser', { skip }, async t => {
         await ctx.close();
       });
     }
+    for (const [name, width, height] of [['phone', 390, 760], ['landscape', 844, 390]]) {
+      await t.test(`holidays, ${name}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+        await ctx.route(u => !u.href.startsWith(base), r => {
+          const hit = DATA.find(([re]) => re.test(r.request().url()));
+          return r.fulfill({ status: hit ? 200 : 503, body: JSON.stringify(hit ? hit[1] : {}), headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } });
+        });
+        const pg = await ctx.newPage(), errors = [];
+        pg.on('pageerror', e => errors.push(e.stack || String(e)));
+        await pg.clock.install({ time: Date.UTC(2026, 11, 25, 10, 11) });
+        await ctx.addInitScript(() => localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })));
+        const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+        const open = async () => { await pg.goto(base); await pg.clock.runFor(4000); };
+        const cmd = async c => { await pg.fill('#cmd', c); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(1500); };
+        const shot = async n => { if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/hol-${name}-${n}.png` }); };
+        const leave = async () => { await pg.evaluate(() => localStorage.setItem('eet.clockOn', 'false')); await open(); };
+        await open();
+        await cmd('clock');
+        for (let i = 0; i < 6; i++) await pg.clock.runFor(1000);
+        await shot('xmas');
+        assert.match(await text(), /MERRY CHRISTMAS/);
+        assert.match(await text(), /\/[*o.]{3,5}\\/, 'the tree');
+        await leave();
+        await cmd('holiday add 3/14 Pi Day');
+        await cmd('time');
+        const p = await text();
+        assert.match(p, /Reminders, Timers/);
+        for (const [q, re] of [['new years eve', /NEW YEAR IN 0:/], ['halloween', /HAPPY HALLOWEEN/], ['pi day', /PI DAY/]]) {
+          await cmd(`holiday test ${q}`);
+          assert.match(await text(), re);
+          await shot(q.replace(/ /g, ''));
+          if (q === 'new years eve') { await pg.clock.runFor(33e3); assert.match(await text(), /HAPPY NEW YEAR/); await shot('newyear'); }
+          await leave();
+        }
+        await cmd('holidays off');
+        await cmd('clock');
+        assert.doesNotMatch(await text(), /CHRISTMAS/);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
   } finally { await browser.close(); srv.close(); }
 });

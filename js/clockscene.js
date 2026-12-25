@@ -3,7 +3,8 @@
 // by observed cover drifting with the wind, falling rain or snow, fog banks, and a lightning
 // flash when lightning is within 30 miles. Returns an array of rows of {t, c} segments.
 
-import { seg } from './text.js?v=202612230221';
+import { seg } from './text.js?v=202612250415';
+import { decorate, drawBehind } from './holidays.js?v=202612250415';
 
 const SYNODIC = 29.530588853;
 const NEW_MOON = Date.UTC(2000, 0, 6, 18, 14);
@@ -83,11 +84,16 @@ export function skyScene(o) {
       ch[r][x] = s[i]; cl[r][x] = k;
     }
   };
+  const solid = (r, c, s, k) => {
+    for (let i = 0; i < s.length; i++) if (r >= 0 && r < h && c + i >= 0 && c + i < w) { ch[r][c + i] = s[i]; cl[r][c + i] = k; }
+  };
   const t = o.now / 1000 * (o.night ? 0.4 : 1);
   const ground = h - 1;
   const skyH = ground;                                  // rows above the ground line
   const rise = o.sun?.rise, set = o.sun?.set;
   const sunUp = rise && set ? o.now > rise && o.now < set : o.sun?.polar === 'day';
+
+  const fest = o.fest && { w, h, now: o.now, fest: o.fest, dark: !sunUp || !!o.fest.preview };
 
   // stars on clear-ish nights
   if (!sunUp && o.sky.cover <= 2) {
@@ -118,7 +124,7 @@ export function skyScene(o) {
     put(y, x, ' \\|/ ', 'mid');
     put(y + 1, x, '-(O)-', 'hi');
     put(y + 2, x, ' /|\\ ', 'mid');
-  } else {
+  } else if (!(fest && drawBehind(put, fest))) {
     // moon transits near noon at new moon and near midnight at full; up about 12.4 hours
     const ph = moonPhase(o.now);
     const noon = rise && set ? (rise + set) / 2 : o.now;
@@ -177,6 +183,8 @@ export function skyScene(o) {
       for (let c = 0; c < w; c++) if (ch[r][c] === ' ' && hash(c * 1.3 + r + Math.floor(t / 3)) > 0.35) put(r, c, '~', 'dim');
     }
   }
+
+  if (fest) decorate(put, solid, fest);
 
   // lightning: a bolt now and then when lightning is near
   const cycle = 9;

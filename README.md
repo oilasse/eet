@@ -98,6 +98,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `REMIND DAILY 8 AM <text>`, `REMIND WEEKDAYS 7:40 AM <text>`, `REMIND WEEKLY MON 6 PM <text>` | Repeating reminder |
 | `TIMER 25 MIN`, `TIMER 1:30`, `TIMER 8 PM clock out`, `... WARN 10` | Timer; push when done (and a warning before), alarm tone while EET is open |
 | `TIMER WARN 15` / `0` | Default warning before timers end |
+| `HOLIDAYS ON` / `OFF`, `HOLIDAY ADD 3/14 Pi Day`, `HOLIDAY REMOVE n`, `HOLIDAY TEST HALLOWEEN` | Greetings and decorations on the clock for holidays and your own dates; preview one |
 | `COUNTDOWN 1/8 road test`, `COUNTDOWN REMOVE n` | Days until a date, also on the clock ticker |
 | `TIME` | Reminders, timers and countdowns |
 | `NEWS`, `NEWS TICKER ON\|OFF` | Headlines (AP and NPR by default), and on the clock ticker |

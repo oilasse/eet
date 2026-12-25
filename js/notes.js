@@ -2,8 +2,8 @@
 // The backup is filed under a 16-character code made on the phone. After the app or its data
 // has been deleted, NOTES RESTORE <code> brings them back.
 
-import { load, save } from './store.js?v=202612230221';
-import * as push from './push.js?v=202612230221';
+import { load, save } from './store.js?v=202612250415';
+import * as push from './push.js?v=202612250415';
 
 export let notes = load('notes', []);      // [{id, kind: 'note'|'todo', text, done, t}]
 let at = load('notesAt', 0);

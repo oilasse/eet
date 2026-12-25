@@ -1,29 +1,30 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, fmtHour, localHour, dir8 } from './util.js?v=202612230221';
-import { load, save, settings, saveSettings } from './store.js?v=202612230221';
-import * as api from './api.js?v=202612230221';
-import * as P from './panels.js?v=202612230221';
-import * as audio from './audio.js?v=202612230221';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612230221';
-import { Grid, Screen } from './grid.js?v=202612230221';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612230221';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612230221';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612230221';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612230221';
-import * as rsrc from './radarsrc.js?v=202612230221';
-import * as std from './radar.js?v=202612230221';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612230221';
-import * as score from './nowscore.js?v=202612230221';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612230221';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612230221';
-import * as ambient from './ambient.js?v=202612230221';
-import * as tk from './timekeep.js?v=202612230221';
-import * as wk from './work.js?v=202612230221';
-import * as nt from './notes.js?v=202612230221';
-import * as tools from './tools.js?v=202612230221';
-import * as wake from './wake.js?v=202612230221';
-import { shutter } from './shutter.js?v=202612230221';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612230221';
-import * as push from './push.js?v=202612230221';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612250415';
+import { load, save, settings, saveSettings } from './store.js?v=202612250415';
+import * as api from './api.js?v=202612250415';
+import * as P from './panels.js?v=202612250415';
+import * as audio from './audio.js?v=202612250415';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612250415';
+import { Grid, Screen } from './grid.js?v=202612250415';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612250415';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612250415';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612250415';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612250415';
+import * as rsrc from './radarsrc.js?v=202612250415';
+import * as std from './radar.js?v=202612250415';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612250415';
+import * as score from './nowscore.js?v=202612250415';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612250415';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612250415';
+import * as ambient from './ambient.js?v=202612250415';
+import * as tk from './timekeep.js?v=202612250415';
+import * as hol from './holidays.js?v=202612250415';
+import * as wk from './work.js?v=202612250415';
+import * as nt from './notes.js?v=202612250415';
+import * as tools from './tools.js?v=202612250415';
+import * as wake from './wake.js?v=202612250415';
+import { shutter } from './shutter.js?v=202612250415';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612250415';
+import * as push from './push.js?v=202612250415';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -151,6 +152,35 @@ function pastTime(A) {
   let h = m[4] ? +m[4] : 12;
   if (m[6]) h = (h % 12) + (m[6] === 'PM' ? 12 : 0);
   return zonedToUtc(+m[1], +m[2], +m[3], h, m[5] ? +m[5] : 0);
+}
+// HOLIDAYS ON|OFF, HOLIDAY ADD 3/14 Pi Day, HOLIDAY REMOVE n, HOLIDAY TEST HALLOWEEN
+function holidayCommand(arg, A) {
+  const hs = settings.holidays, rest = String(arg || '').replace(/^\S+\s*/, '');
+  if (!A) return show('time');
+  if (A === 'ON' || A === 'OFF') { hs.on = A === 'ON'; saveSettings(); log(`Holidays on the clock ${A}`); return invalidate(); }
+  if (/^ADD\b/.test(A)) {
+    const h = hol.parseHoliday(rest);
+    if (h.error) return log(h.error);
+    hs.own.push(h);
+    saveSettings();
+    log(`Holiday added: ${h.m}/${h.d} ${h.name}`);
+    return invalidate();
+  }
+  const rm = /^(?:REMOVE|DEL|DELETE)\s+(\d+)$/.exec(A);
+  if (rm) {
+    const [h] = hs.own.splice(+rm[1] - 1, 1);
+    if (!h) return log('No such holiday');
+    saveSettings();
+    log(`Holiday removed: ${h.name}`);
+    return invalidate();
+  }
+  if (/^TEST\b/.test(A)) {
+    const wall = hol.previewStart(rest, wallClock(), hs.own);
+    if (wall == null) return log(`HOLIDAY TEST ${[...hs.own, ...hol.HOLIDAYS].map(h => h.name).join(', ')}`);
+    holTest = { wall, at: Date.now() };
+    return setClock(true);
+  }
+  log('Usage: HOLIDAYS ON|OFF, HOLIDAY ADD 3/14 Pi Day, HOLIDAY TEST HALLOWEEN');
 }
 function showScore() {
   show('sys');
@@ -806,6 +836,19 @@ function queueLog(text, key) {
   logQueue.push({ text: ascii(text), key });
   if (logQueue.length > 8) logQueue.shift();
 }
+// Today's holiday for the clock. HOLIDAY TEST pretends it is another day for a minute and a half.
+let holTest = null;                                      // {wall, at}
+function holiday() {
+  const own = settings.holidays.own;
+  if (holTest && Date.now() - holTest.at < 90e3) {
+    const h = hol.holidayAt(holTest.wall + Date.now() - holTest.at, own);
+    return h && { ...h, preview: true };
+  }
+  holTest = null;
+  if (!settings.holidays.on) return null;
+  if ((state.alerts || []).some(a => a.messageType !== 'Cancel' && /Warning$/.test(a.event || ''))) return null;   // not during a warning
+  return hol.holidayAt(wallClock(), own);
+}
 function fillerLine() {
   const p = state.obs?.p;
   const opts = [];
@@ -826,6 +869,8 @@ function fillerLine() {
   }
   const al = (state.alerts || []).filter(a => a.messageType !== 'Cancel');
   opts.push(alertsDown(state) || !state.alerts ? 'ALERTS not updating, check weather.gov' : al.length ? `ALERTS ${al.map(a => a.event).join(', ')}` : 'ALERTS none active');
+  const h = holiday();
+  if (h) opts.push(...hol.logLines(h, hol.nextHoliday(h.wall, settings.holidays.own)));
   return opts[fillerIdx++ % opts.length];
 }
 function stepLog(maxLines) {
@@ -974,6 +1019,7 @@ function drawClock(G) {
   document.body.classList.add('clock');
   document.body.classList.toggle('night', night);
   const cp = clockParts();
+  const fest = holiday();
   const time = `${cp.h}:${cp.m}`;
   const m = Number(cp.m);
   // conditions panel lines
@@ -1004,6 +1050,7 @@ function drawClock(G) {
   };
   const drawTime = (r0, c0, bw, big) => {
     G.box(r0, c0, big.length + 2, bw);
+    if (hol.lightsOn(fest)) for (let i = 1; i < bw - 1; i++) { const b = hol.bulb(i, Date.now()); if (b) G.put(r0, c0 + i, b.ch, b.on ? 'hi' : 'dim'); }
     const tw = big[0].length + side;
     const tl = c0 + Math.floor((bw - tw) / 2);
     big.forEach((row, i) => G.put(r0 + 1 + i, tl, row, 'hi'));
@@ -1011,7 +1058,7 @@ function drawClock(G) {
     G.put(r0 + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
     return big.length + 2;
   };
-  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...(alarmLabel() ? [[seg(alarmLabel(), 'mid')]] : []), ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
+  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...(fest ? wrap(ascii(fest.greet), bw - 4, 'hi') : []), ...(alarmLabel() ? [[seg(alarmLabel(), 'mid')]] : []), ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
   const drawCond = (r0, c0, bw, lines, maxH) => {
     const shown = lines.slice(0, Math.max(1, maxH - 2));
     G.box(r0, c0, shown.length + 2, bw);
@@ -1025,7 +1072,7 @@ function drawClock(G) {
     windFrom: p?.windDirection?.value ?? null,
     windMph: p?.windSpeed?.value != null ? p.windSpeed.value / 1.609 : 5,
     ltgNear: !!state.ltg?.nearest,
-    arc: dayArc(),
+    arc: dayArc(), fest,
   });
   const drawSky = (r0, c0, bw, bh) => {
     G.titledBox(r0, c0, bh, bw, 'SKY');
@@ -1078,7 +1125,7 @@ function drawClock(G) {
     // the lines may take what they need while a small sky and radar still fit under them
     r += drawCond(r, left, bw, cl, Math.max(12, usable - r + 1 - 13));
     const rest = usable - r + 1;
-    const skyH = rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;
+    const skyH = fest && rest >= 18 ? 10 : rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;   // taller for holiday scenes
     const logN = rest - skyH >= 10 ? 3 : 0;
     const radH = rest - skyH - logN;
     if (skyH) { drawSky(r, left, bw, skyH); r += skyH; }
@@ -2706,6 +2753,7 @@ function exec(raw) {
   if (C === 'PAY') { try { const r = tools.pay(arg); calcOut(null, r.text, r.value); } catch (e) { log(e.message); } return; }
   if (C === 'HOURS') { try { const r = tools.between(arg); calcOut(null, `${r.text}`, +(r.min / 60).toFixed(4)); } catch (e) { log(e.message); } return; }
   if (C === 'TIP') { try { const r = tools.tip(arg); calcOut(null, r.text, r.value); } catch (e) { log(e.message); } return; }
+  if (C === 'HOLIDAY' || C === 'HOLIDAYS') return holidayCommand(arg, A);
   if (C === 'COUNTDOWN' || C === 'COUNTDOWNS') {
     if (!arg) return show('time');
     const rm = /^(REMOVE|DEL|DELETE)\s+(\d+)$/.exec(A);
