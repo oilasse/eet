@@ -2,56 +2,58 @@
 // connection. Weather data is not cached here; the app keeps its last good data itself.
 // tools/bump-version.sh updates the ?v= tags below along with the rest of the site.
 
-const VERSION = '?v=202612261236';
+const VERSION = '?v=202612261415';
 const CACHE = 'eet-' + VERSION.slice(3);
 const ASSETS = [
   './',
   './index.html',
   './manifest.webmanifest',
-  './css/eet.css?v=202612261236',
-  './js/api.js?v=202612261236',
-  './js/ascii.js?v=202612261236',
-  './js/asciiradar.js?v=202612261236',
-  './js/audio.js?v=202612261236',
-  './js/grid.js?v=202612261236',
-  './js/main.js?v=202612261236',
-  './js/models.js?v=202612261236',
-  './js/push.js?v=202612261236',
-  './js/briefline.js?v=202612261236',
-  './js/radarsrc.js?v=202612261236',
-  './js/cells.js?v=202612261236',
-  './js/clockscene.js?v=202612261236',
-  './js/holidays.js?v=202612261236',
-  './js/ambient.js?v=202612261236',
-  './js/drone.js?v=202612261236',
-  './js/timekeep.js?v=202612261236',
-  './js/work.js?v=202612261236',
-  './js/notes.js?v=202612261236',
-  './js/swl.js?v=202612261236',
-  './js/swlui.js?v=202612261236',
-  './js/tools.js?v=202612261236',
-  './js/ride.js?v=202612261236',
-  './js/wake.js?v=202612261236',
-  './js/shutter.js?v=202612261236',
-  './js/config.js?v=202612261236',
-  './js/nowcast.js?v=202612261236',
-  './js/nowcore.js?v=202612261236',
-  './js/n0q.js?v=202612261236',
-  './js/nextrain.js?v=202612261236',
-  './js/nowold.js?v=202612261236',
-  './js/nowscore.js?v=202612261236',
-  './js/panels.js?v=202612261236',
-  './js/radar.js?v=202612261236',
-  './js/store.js?v=202612261236',
-  './js/text.js?v=202612261236',
-  './js/units.js?v=202612261236',
-  './js/util.js?v=202612261236',
+  './css/eet.css?v=202612261415',
+  './js/api.js?v=202612261415',
+  './js/ascii.js?v=202612261415',
+  './js/asciiradar.js?v=202612261415',
+  './js/audio.js?v=202612261415',
+  './js/grid.js?v=202612261415',
+  './js/main.js?v=202612261415',
+  './js/models.js?v=202612261415',
+  './js/push.js?v=202612261415',
+  './js/briefline.js?v=202612261415',
+  './js/radarsrc.js?v=202612261415',
+  './js/cells.js?v=202612261415',
+  './js/clockscene.js?v=202612261415',
+  './js/holidays.js?v=202612261415',
+  './js/ambient.js?v=202612261415',
+  './js/drone.js?v=202612261415',
+  './js/timekeep.js?v=202612261415',
+  './js/work.js?v=202612261415',
+  './js/notes.js?v=202612261415',
+  './js/swl.js?v=202612261415',
+  './js/swlui.js?v=202612261415',
+  './js/tune.js?v=202612261415',
+  './js/tools.js?v=202612261415',
+  './js/ride.js?v=202612261415',
+  './js/wake.js?v=202612261415',
+  './js/shutter.js?v=202612261415',
+  './js/config.js?v=202612261415',
+  './js/nowcast.js?v=202612261415',
+  './js/nowcore.js?v=202612261415',
+  './js/n0q.js?v=202612261415',
+  './js/nextrain.js?v=202612261415',
+  './js/nowold.js?v=202612261415',
+  './js/nowscore.js?v=202612261415',
+  './js/panels.js?v=202612261415',
+  './js/radar.js?v=202612261415',
+  './js/store.js?v=202612261415',
+  './js/text.js?v=202612261415',
+  './js/units.js?v=202612261415',
+  './js/util.js?v=202612261415',
   './vendor/leaflet/leaflet.js',
   './vendor/leaflet/leaflet.css',
   './vendor/topojson-client.min.js',
   './vendor/fonts/DejaVuSansMono.woff2',
   './vendor/fonts/DejaVuSansMono-Bold.woff2',
   './data/us-10m.json',
+  './data/shortwave.json',
   './assets/mark.svg',
   './assets/icon-192.png',
   './assets/apple-touch-icon.png',
@@ -115,6 +117,18 @@ self.addEventListener('fetch', e => {
         .then(res => { const copy = res.clone(); caches.open(CACHE).then(c => c.put('./index.html', copy)); return res; })
         .catch(() => caches.match('./index.html'))
     );
+    return;
+  }
+
+  // the shortwave schedule changes without a new version: answer from the cache, refresh it for next time
+  if (url.pathname.endsWith('/data/shortwave.json')) {
+    const fresh = fetch(req.url, { cache: 'no-cache' }).then(res => {
+      if (!res.ok) return res;
+      const copy = res.clone();
+      return caches.open(CACHE).then(c => c.put(req.url, copy)).then(() => res);
+    });
+    e.waitUntil(fresh.catch(() => {}));
+    e.respondWith(caches.match(req).then(hit => hit || fresh));
     return;
   }
 

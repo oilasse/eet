@@ -68,6 +68,37 @@ test('the app in a browser', { skip }, async t => {
   const browser = await pw.chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] });
   try {
     for (const [name, width, height] of [['phone', 390, 760], ['desktop', 1280, 800]]) {
+      await t.test(`shortwave schedule, ${name}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+        await ctx.route(u => !u.href.startsWith(base), r => r.fulfill({ status: 503, body: '{}', headers: { 'Access-Control-Allow-Origin': '*' } }));
+        // a schedule that will not go out of date
+        await ctx.route('**/data/shortwave.json', r => r.fulfill({ json: { season: 'B26', updated: '2026-12-20', langs: { S: 'Spanish', E: 'English', NL: 'Dutch' }, countries: { CUB: 'Cuba' }, stations: ['Radio Marti', 'WWV Colorado (male voice)', 'SunDance Radio', 'WWCR 3 Nashville, TN'], places: [['Greenville, NC', 35.5, -77.2], ['Fort Collins, CO', 40.7, -105], ['The Netherlands', 52, 5], ['Nashville, TN', 36.2, -86.9]],
+          rows: [[4840, 100, 1300, 0, 3, 'E', 'NAm', 3], [5000, 0, 2400, 0, 1, '-TS', 'USA', 1], [6030, 0, 1300, 0, 0, 'S', 'CUB', 0], [6035, 0, 2400, 0, 2, 'NL', 'Eu', 2], [7435, 300, 1000, 0, 0, 'S', 'CUB', 0]] } }));
+        const pg = await ctx.newPage(), errors = [];
+        pg.on('pageerror', e => errors.push(e.stack || String(e)));
+        await pg.clock.install({ time: NOW });
+        await ctx.addInitScript(() => { localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })); });
+        await pg.goto(base); await pg.clock.runFor(2500);
+        const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+        const until = async (re, what) => { for (let i = 0; i < 80 && !re.test(await text()); i++) { await pg.clock.runFor(100); await new Promise(z => setTimeout(z, 50)); } assert.match(await text(), re, what); };
+        const tap = async a => { await pg.locator(`[data-a="${a}"]`).first().click(); await pg.clock.runFor(300); };
+        const shot = async n => { if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/${name}-tune-${n}.png` }); };
+        await tap('group:DAY'); await tap('tab:tune');
+        await until(/CLR/, 'the keypad');
+        for (const k of '6025') await tap(`tune:key:${k}`);
+        await shot('keypad');
+        await tap('tune:key:go');
+        await until(/PROBABLE[\s\S]*6030 {2}Radio Marti[\s\S]*Spanish to Cuba/, 'the station 5 kHz up');
+        await shot('result');
+        await pg.fill('#cmd', 'tune now'); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(400);
+        await until(/49 m[\s\S]*Radio Marti/, 'on now');
+        await until(/STARTING WITHIN THE HOUR[\s\S]*7435/, 'and soon');
+        await shot('now');
+        await pg.fill('#cmd', 'tune find marti'); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(400);
+        await until(/2 listings matching marti/, 'find');
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
       await t.test(`shortwave log, ${name}`, async () => {
         const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
         await ctx.route(u => !u.href.startsWith(base), r => {

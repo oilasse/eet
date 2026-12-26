@@ -1,0 +1,28 @@
+name: Shortwave schedule
+
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tools/mkschedule.py --if-changed
+      - name: Commit and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git diff --quiet data/shortwave.json && exit 0
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -qm 'Refresh the shortwave schedule' data/shortwave.json
+          git push -q
+          # a push made with this token does not rebuild GitHub Pages by itself
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || echo '::notice::Pages build not requested; the next deploy publishes it'

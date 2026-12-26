@@ -1,31 +1,32 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612261236';
-import { load, save, settings, saveSettings } from './store.js?v=202612261236';
-import * as api from './api.js?v=202612261236';
-import * as P from './panels.js?v=202612261236';
-import * as audio from './audio.js?v=202612261236';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612261236';
-import { Grid, Screen } from './grid.js?v=202612261236';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612261236';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612261236';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612261236';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612261236';
-import * as rsrc from './radarsrc.js?v=202612261236';
-import * as std from './radar.js?v=202612261236';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612261236';
-import * as score from './nowscore.js?v=202612261236';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612261236';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612261236';
-import * as ambient from './ambient.js?v=202612261236';
-import * as tk from './timekeep.js?v=202612261236';
-import * as hol from './holidays.js?v=202612261236';
-import * as wk from './work.js?v=202612261236';
-import * as nt from './notes.js?v=202612261236';
-import * as swl from './swlui.js?v=202612261236';
-import * as tools from './tools.js?v=202612261236';
-import * as wake from './wake.js?v=202612261236';
-import { shutter } from './shutter.js?v=202612261236';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612261236';
-import * as push from './push.js?v=202612261236';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612261415';
+import { load, save, settings, saveSettings } from './store.js?v=202612261415';
+import * as api from './api.js?v=202612261415';
+import * as P from './panels.js?v=202612261415';
+import * as audio from './audio.js?v=202612261415';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612261415';
+import { Grid, Screen } from './grid.js?v=202612261415';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612261415';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612261415';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612261415';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612261415';
+import * as rsrc from './radarsrc.js?v=202612261415';
+import * as std from './radar.js?v=202612261415';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612261415';
+import * as score from './nowscore.js?v=202612261415';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612261415';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612261415';
+import * as ambient from './ambient.js?v=202612261415';
+import * as tk from './timekeep.js?v=202612261415';
+import * as hol from './holidays.js?v=202612261415';
+import * as wk from './work.js?v=202612261415';
+import * as nt from './notes.js?v=202612261415';
+import * as swl from './swlui.js?v=202612261415';
+import * as tune from './tune.js?v=202612261415';
+import * as tools from './tools.js?v=202612261415';
+import * as wake from './wake.js?v=202612261415';
+import { shutter } from './shutter.js?v=202612261415';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612261415';
+import * as push from './push.js?v=202612261415';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -60,12 +61,12 @@ let flash = false;
 // second row with its panels.
 const TABS = [
   ['now', 'NOW'], ['brief', 'BRIEF'], ['hourly', 'HOURLY'], ['week', '7-DAY'], ['meteo', 'METEO'], ['models', 'MODELS'], ['afd', 'AFD'], ['radar', 'RADAR'],
-  ['alerts', 'ALERTS'], ['spc', 'SPC'], ['time', 'TIME'], ['work', 'WORK'], ['ride', 'RIDE'], ['notes', 'NOTES'], ['news', 'NEWS'],
+  ['alerts', 'ALERTS'], ['spc', 'SPC'], ['time', 'TIME'], ['work', 'WORK'], ['ride', 'RIDE'], ['notes', 'NOTES'], ['tune', 'TUNE'], ['news', 'NEWS'],
   ['sys', 'SYSTEM'], ['loc', 'LOCATION'], ['help', 'HELP'], ['clock', 'CLK'],
 ];
 const GROUPS = [
   ['NOW', ['now']], ['BRIEF', ['brief']], ['WX', ['hourly', 'week', 'meteo', 'models', 'afd']], ['RADAR', ['radar']], ['ALERT', ['alerts', 'spc']],
-  ['DAY', ['time', 'work', 'ride', 'notes']], ['NEWS', ['news']], ['SYS', ['sys', 'loc', 'help']], ['CLK', ['clock']],
+  ['DAY', ['time', 'work', 'ride', 'notes', 'tune']], ['NEWS', ['news']], ['SYS', ['sys', 'loc', 'help']], ['CLK', ['clock']],
 ];
 const lastTab = load('lastTab', {});       // group -> the panel last used in it
 const groupOf = panel => GROUPS.find(g => g[1].includes(panel));
@@ -316,10 +317,10 @@ function draw() {
 let panelCache = { key: null, out: null };
 function panelOut(w) {
   // TIME and WORK count down live
-  const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : state.panel === 'swl' ? Math.floor(Date.now() / 60e3) : 0;
+  const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : state.panel === 'swl' || state.panel === 'tune' ? Math.floor(Date.now() / 60e3) : 0;
   const key = `${state.panel}|${w}|${version}|${settings.units}|${live}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel, notes: P.notesPanel, swl: swl.panel }[state.panel] || P.now;
+    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel, notes: P.notesPanel, swl: swl.panel, tune: tune.panel }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -1868,6 +1869,7 @@ function swlLock() {
   return done;
 }
 swl.init($('#swl'), { redraw: () => invalidate(), log: t => log(t), lock: swlLock, top: () => { state.scroll.swl = 0; }, shown: () => !document.hidden });
+tune.init({ redraw: () => invalidate(), log: t => log(t), top: () => { state.scroll.tune = 0; } });
 document.addEventListener('visibilitychange', () => { if (document.hidden && swl.isOpen()) swlLock(); });
 window.addEventListener('pagehide', () => { if (swl.isOpen()) swlLock(); });
 setInterval(() => { if (swl.idle() && GROUPS.some(g => g[1].includes('swl'))) swlLock(); }, 5000);
@@ -1888,6 +1890,7 @@ function act(a) {
   if (kind === 'timerstop') return stopTimerRing();
   if (kind === 'note') { const n = nt.toggle(arg); if (n) log(`${n.done ? 'Done' : 'Not done'}: ${n.text}`); return invalidate(); }
   if (kind === 'swl') return swl.action(arg);
+  if (kind === 'tune') return tune.action(arg);
   if (kind === 'notedel') { nt.remove(arg); return invalidate(); }
   if (kind === 'workday') { state.workSel = state.workSel === arg ? null : arg; return invalidate(); }
   if (kind === 'workdone') { state.workSel = null; return invalidate(); }
@@ -2771,6 +2774,7 @@ function exec(raw) {
     show('swl');
     return swl.command(arg);
   }
+  if (C === 'TUNE') { show('tune'); return tune.command(arg); }
   if (C === 'NOTES' && (A === 'CODE' || /^RESTORE\b/.test(A))) return notesCommand(arg, A);
   if (C === 'NOTES' || C === 'TODOS') return show('notes');
   if (C === 'CLEAR' && A === 'DONE') { log(`Cleared ${nt.clearDone()} done to-do(s)`); return invalidate(); }
