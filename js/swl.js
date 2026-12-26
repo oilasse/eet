@@ -8,12 +8,12 @@
 //   gone:    {id: when deleted}          draft: a form left open when the log locked
 // u is when an entry last changed; merging two copies keeps the newest of each entry.
 
-import * as push from './push.js?v=202612261424';
-import { load, save } from './store.js?v=202612261424';
+import * as push from './push.js?v=202612261429';
+import { load, save } from './store.js?v=202612261429';
 
 export const MODES = ['AM', 'USB', 'LSB', 'CW', 'DIGITAL'];
 export const MIN_PASSWORD = 8;
-const ITER = 600000, STORE = 'eet.swl';
+const ITER = 600000, STORE = 'eet.swl', ASIDE = 'eet.swlAside';
 
 // ------------------------------------------------------------------ encoding
 const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -50,6 +50,7 @@ export const onChange = f => { changed = f; };
 
 const fresh = () => ({ v: 1, catches: [], pages: {}, set: { ant: '', rx: '', loc: '', u: 0 }, gone: {}, draft: null });
 function readBlob() { try { return JSON.parse(localStorage.getItem(STORE)); } catch { return null; } }
+function asides() { try { return JSON.parse(localStorage.getItem(ASIDE)) || []; } catch { return []; } }
 export const exists = () => !!readBlob();
 export const isOpen = () => !!data;
 export const code = () => load('swlCode', '');
@@ -99,14 +100,55 @@ export async function create(password) {
   k = kk; data = d;
   await commit();
 }
+// Start again without the password: the locked log is kept, encrypted, under its backup code,
+// where restore() finds it.
+export function setAside() {
+  const blob = readBlob();
+  if (!blob || data) return;
+  localStorage.setItem(ASIDE, JSON.stringify([...asides(), { code: code(), rev: load('swlRev', 0), blob }]));      // throws if it can't be kept
+  localStorage.removeItem(STORE);
+  drop();
+  save('swlCode', ''); save('swlRev', 0); save('swlSynced', ''); save('swlBackedUp', 0);
+  lastIv = null; info.backedUp = 0; info.error = ''; info.syncError = '';
+}
+async function openWith(kk) {
+  await chain.catch(() => {});                           // a draft may still be being stored
+  const now = readBlob(), d = Object.assign(fresh(), await unseal(kk.key, now));
+  k = kk; data = d; lastIv = now.iv;
+  sync().catch(() => {});
+}
 export async function unlock(password) {
   const blob = readBlob();
   if (!blob) throw new Error('No log on this device');
-  const key = await derive(password, blob.salt, blob.iter);
-  await chain.catch(() => {});                           // a draft may still be being stored
-  const now = readBlob(), d = Object.assign(fresh(), await unseal(key, now));
-  k = { key, salt: now.salt, iter: now.iter }; data = d; lastIv = now.iv;
-  sync().catch(() => {});
+  await openWith({ key: await derive(password, blob.salt, blob.iter), salt: blob.salt, iter: blob.iter });
+  if (remembers()) await keep(k);
+}
+
+// Remembering this device: the key (which the browser won't hand out, only use) is kept in
+// IndexedDB, so SWL opens the log without the password. Anyone using this device can too.
+export const remembers = () => load('swlRemember', true);
+function idb(mode, f) {
+  return new Promise((res, rej) => {
+    if (typeof indexedDB === 'undefined') return rej(new Error('no storage for keys'));
+    const o = indexedDB.open('eet-swl', 1);
+    o.onupgradeneeded = () => o.result.createObjectStore('keys');
+    o.onerror = () => rej(o.error);
+    o.onsuccess = () => {
+      const t = o.result.transaction('keys', mode), q = f(t.objectStore('keys'));
+      t.oncomplete = () => { o.result.close(); res(q.result); };
+      t.onerror = t.onabort = () => { o.result.close(); rej(t.error); };
+    };
+  });
+}
+const keep = kk => idb('readwrite', s => s.put(kk, 'device')).catch(() => {});      // failing just means asking next time
+const drop = () => idb('readwrite', s => s.delete('device')).catch(() => {});
+export async function setRemember(on) { save('swlRemember', on); await (on && k ? keep(k) : drop()); changed(); }
+// Open with the remembered key; false when the password is needed.
+export async function openRemembered() {
+  if (data) return true;
+  const blob = readBlob(), kk = blob && remembers() ? await idb('readonly', s => s.get('device')).catch(() => null) : null;
+  if (!kk || kk.salt !== blob.salt) return false;
+  try { await openWith(kk); return true; } catch { return false; }
 }
 // Forget the key and the log. A form left open is stored, encrypted, for the next unlock.
 export function lock(draft = null) {
@@ -268,12 +310,19 @@ export async function restore(typed, password) {
   if (exists()) throw new Error('There is already a log here');
   const c = String(typed).toUpperCase().replace(/[^A-Z0-9]/g, '');
   if (!/^[A-HJ-NP-Z2-9]{16}$/.test(c)) throw new Error('A backup code is 16 letters and numbers');
-  const r = await push.remCall('/swl/get', { code: c });
+  const kept = asides().find(x => x.code === c);
+  let r;
+  try { r = await push.remCall('/swl/get', { code: c }); } catch (e) { if (!kept) throw e; }
+  // a copy set aside here is at least as new, unless another device has backed up since
+  const mine = kept && (!r?.blob || r.rev <= kept.rev);
+  if (mine) r = kept;
   if (!r.blob) throw new Error('No backup under that code');
   const key = await derive(password, r.blob.salt, r.blob.iter);
   const d = Object.assign(fresh(), await unseal(key, r.blob));
   localStorage.setItem(STORE, JSON.stringify(r.blob));
-  save('swlCode', c); save('swlRev', r.rev); save('swlSynced', r.blob.iv);
+  save('swlCode', c); save('swlRev', r.rev); save('swlSynced', mine ? '' : r.blob.iv);
+  if (kept) localStorage.setItem(ASIDE, JSON.stringify(asides().filter(x => x.code !== c)));
   k = { key, salt: r.blob.salt, iter: r.blob.iter }; data = d; lastIv = r.blob.iv;
-  done();
+  if (mine) sync().catch(() => {}); else done();
+  if (remembers()) await keep(k);
 }

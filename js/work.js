@@ -4,9 +4,9 @@
 // and the clock-out countdown. LEAVE times are repeating trip checks that only push when the
 // weather breaks your ride limits.
 
-import { settings, saveSettings } from './store.js?v=202612261424';
-import * as tk from './timekeep.js?v=202612261424';
-import { bearing, DEFAULT_LIMITS } from './ride.js?v=202612261424';
+import { settings, saveSettings } from './store.js?v=202612261429';
+import * as tk from './timekeep.js?v=202612261429';
+import { bearing, DEFAULT_LIMITS } from './ride.js?v=202612261429';
 
 export const DAYS = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'];
 const pad = n => String(n).padStart(2, '0');

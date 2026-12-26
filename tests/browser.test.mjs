@@ -132,7 +132,22 @@ test('the app in a browser', { skip }, async t => {
         await fill({ pw: 'long wire at dusk', pw2: 'long wire at dawn' });
         await go();
         await pg.waitForFunction(() => /do not match/.test(document.querySelector('#swl .err').textContent));
+        await pg.click('#swl [data-f=show]');
+        assert.equal(await pg.getAttribute('#swl [name=pw]', 'type'), 'text');
+        assert.equal(await pg.getAttribute('#swl [name=user]', 'autocomplete'), 'username');
+        await shot('setup');
         await fill({ pw2: 'long wire at dusk' });
+        await go();
+        const form = re => pg.waitForFunction(r => new RegExp(r).test(document.querySelector('#swl h1')?.textContent), re);
+        // the password has to be entered again before the log is used; starting over is possible
+        await form('Check your password');
+        await shot('check');
+        await pg.click('#swl [data-f=new]');
+        await form('Set a password');
+        await fill({ pw: 'long wire at dusk', pw2: 'long wire at dusk' });
+        await go();
+        await form('Check your password');
+        await fill({ pw: 'long wire at dusk' });
         await go();
         await until(/Shortwave Log/, 'open');
         await tap('swl:station');
@@ -173,10 +188,25 @@ test('the app in a browser', { skip }, async t => {
         await open();
         assert.doesNotMatch(await text(), /SWL/);
         await cmd('swl');
+        await pg.waitForFunction(() => document.querySelector('#swl [name=khz]')?.value === '6070', null, { timeout: 5000 });      // remembered: no password
+        await pg.click('#swl [data-f=cancel]');
+        await until(/Voice of Greece/, 'opens by itself');
+        await tap('swl:remember:off');
+        await until(/asked for every time/, 'until told not to');
+        await tap('swl:add');
+        await fill({ khz: '6070', notes: 'half typed' });
+        await cmd('swl lock');
+        await new Promise(z => setTimeout(z, 300));
+        await cmd('swl');
+        await form('Locked');
         await fill({ pw: 'not the password' });
         await go();
         await pg.waitForFunction(() => /Wrong password/.test(document.querySelector('#swl .err').textContent));
         await shot('locked');
+        await pg.click('#swl [data-f=forgot]');
+        await form('Forgot the password');
+        await shot('forgot');
+        await pg.click('#swl [data-f=locked]');
         await fill({ pw: 'long wire at dusk' });
         await go();
         await pg.waitForFunction(() => document.querySelector('#swl [name=khz]')?.value === '6070');

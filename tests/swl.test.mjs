@@ -94,6 +94,30 @@ test('backup: restored by code and password; two devices are merged', async () =
   assert.equal(r.blob.iv, JSON.parse(disk['eet.swl']).iv, 'the server has the merged copy');
 });
 
+test('a forgotten password: start again, and the old log is kept', async () => {
+  const old = swl.code();
+  offline = true;                                        // a change that never reached the server
+  await swl.unlock(PW);
+  await swl.saveCatch({ ...base, khz: '6070', station: 'CFRX' });
+  await swl.lock();
+  swl.setAside();
+  assert.equal(swl.exists(), false);
+  assert.doesNotMatch(JSON.stringify(disk), /CFRX/);
+  await swl.create('a different password');
+  assert.notEqual(swl.code(), old);
+  assert.equal(swl.data.catches.length, 0);
+  await swl.lock();
+  swl.setAside();
+  await assert.rejects(swl.restore(old, 'wrong password'), /Wrong password/);
+  await swl.restore(old, PW);
+  assert.ok(swl.find('CFRX').length, 'the kept copy opens, unsynced changes and all');
+  offline = false;
+  await swl.sync();
+  assert.equal(swl.info.syncError, '');
+  await swl.lock();
+  assert.equal(JSON.parse(disk['eet.swlAside']).length, 1, 'only the other one is still set aside');
+});
+
 test('the server refuses junk', async () => {
   const put = blob => fetch('https://srv/swl/put', { method: 'POST', body: JSON.stringify({ code: 'AAAABBBBCCCCDDDD', rev: 0, blob }) }).then(r => r.status);
   assert.equal(await put(null), 400);

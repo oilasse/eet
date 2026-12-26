@@ -2,9 +2,9 @@
 // anything typed goes into real inputs laid over it, so it never reaches the command line,
 // whose history is stored in plain text.
 
-import * as swl from './swl.js?v=202612261424';
-import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261424';
-import { ago } from './util.js?v=202612261424';
+import * as swl from './swl.js?v=202612261429';
+import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261429';
+import { ago } from './util.js?v=202612261429';
 
 const IDLE = 10 * 60e3;
 let el = null, hooks = null;
@@ -36,9 +36,15 @@ export function command(arg) {
     if (!q) return hooks.log('SWL 9420 AM <station> 45444 <notes>');
     if (swl.isOpen()) addQuick(q); else quick = q;
   }
-  if (!swl.isOpen()) { if (!form) openForm(swl.exists() ? 'unlock' : 'setup'); }
+  if (!swl.isOpen()) { if (!form) begin(); }
   else if ((day_ || query != null) && !['catch', 'page', 'station'].includes(form?.kind)) closeForm();
   hooks.redraw();
+}
+let opening = false;
+async function begin() {
+  if (opening) return;
+  opening = true;
+  try { if (await swl.openRemembered()) opened(); else openForm(swl.exists() ? 'unlock' : 'setup'); } finally { opening = false; }
 }
 function addQuick(q) {
   const now = Date.now();
@@ -48,10 +54,13 @@ function addQuick(q) {
 
 // ------------------------------------------------------------------ forms
 const F = {
-  setup: { title: 'Set a password', go: 'CREATE LOG', fields: [['pw', 'Password', 'password', 'new-password'], ['pw2', 'Again', 'password', 'new-password']], more: [['RESTORE A BACKUP', 'restore']],
-    note: `Encrypts the log on this device and in its backup. At least ${swl.MIN_PASSWORD} characters; a few random words work well. Nobody can reset it: if you forget it, the log is gone.` },
-  unlock: { title: 'Locked', go: 'UNLOCK', fields: [['pw', 'Password', 'password', 'current-password']] },
-  restore: { title: 'Restore a backup', go: 'RESTORE', fields: [['code', 'Backup code'], ['pw', 'Password', 'password', 'current-password']], more: [['BACK', 'back']] },
+  setup: { title: 'Set a password', go: 'CREATE LOG', fields: [['user', 'Name', 'user'], ['pw', 'Password', 'password', 'new-password'], ['pw2', 'Again', 'password', 'new-password']], more: [['SHOW', 'show'], ['COPY', 'copy'], ['RESTORE A BACKUP', 'restore']],
+    note: `Save the password before you tap CREATE LOG: COPY it into your Passwords app or a note. The next screen asks for it again to be sure you have it. At least ${swl.MIN_PASSWORD} characters. It encrypts the log here and in its backup, and nobody can reset it.` },
+  check: { title: 'Check your password', go: 'UNLOCK', fields: [['user', 'Name', 'user'], ['pw', 'Password', 'password', 'current-password']], more: [['SHOW', 'show'], ['START OVER', 'new']],
+    note: 'Get the password from wherever you saved it and enter it here. If it did not save, START OVER now, while the log is still empty.' },
+  unlock: { title: 'Locked', go: 'UNLOCK', get note() { return swl.remembers() ? 'After this, SWL opens without the password on this device. Keep the password anyway: a new phone needs it.' : ''; }, fields: [['user', 'Name', 'user'], ['pw', 'Password', 'password', 'current-password']], more: [['SHOW', 'show'], ['FORGOT IT', 'forgot']] },
+  forgot: { title: 'Forgot the password', go: 'START A NEW LOG', fields: [], more: [['BACK', 'locked']] },
+  restore: { title: 'Restore a backup', go: 'RESTORE', fields: [['code', 'Backup code'], ['user', 'Name', 'user'], ['pw', 'Password', 'password', 'current-password']], more: [['SHOW', 'show'], ['BACK', 'back']] },
   catch: { title: 'Catch', go: 'SAVE', cancel: true, fields: [['khz', 'kHz', 'decimal'], ['station', 'Station'], ['mode', 'Mode', 'select'], ['sig', 'Signal', 'numeric'], ['lang', 'Language'], ['day', 'Date UTC'], ['utc', 'Time UTC', 'numeric'], ['notes', 'Notes', 'area'], ['ant', 'Antenna'], ['rx', 'Receiver'], ['loc', 'Location']],
     note: 'Only the frequency is required. Signal is 1-5 or SINPO (45444).' },
   page: { title: 'Day page', go: 'SAVE', cancel: true, fields: [['cond', 'Conditions'], ['text', 'Page', 'page']] },
@@ -60,8 +69,12 @@ const F = {
 };
 const node = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
 
+function forgotNote() {
+  const code = swl.showCode(swl.code());
+  return `Without the password the log cannot be read. Look in the Passwords app first. A new log starts empty with a new password. The old one is not erased: it stays on this device, still encrypted, and if the password turns up, RESTORE A BACKUP opens it with this code. Write it down: ${code}`;
+}
 function openForm(kind, { id = null, day: d = null, values = {} } = {}) {
-  const f = F[kind];
+  const f = F[kind], note = kind === 'forgot' ? forgotNote() : f.note;
   form = { kind, id, day: d }; sure = false; busy = false;
   const rows = f.fields.map(([name, label, type, auto]) => {
     let inp;
@@ -69,6 +82,9 @@ function openForm(kind, { id = null, day: d = null, values = {} } = {}) {
     else if (type === 'area' || type === 'page') inp = node('textarea', { name, rows: type === 'page' ? 9 : 3 });
     else {
       inp = node('input', { name, type: type === 'password' ? 'password' : 'text', autocomplete: auto || 'off', spellcheck: false });
+      // iPhones save a password only with a name to file it under
+      if (type === 'user') { inp.autocomplete = 'username'; inp.readOnly = true; values = { user: 'EET shortwave log', ...values }; }
+      if (type === 'user' || type === 'password') inp.id = `swl-${name}`;
       if (type === 'decimal' || type === 'numeric') inp.inputMode = type;
       if (type === 'password' || name === 'code') inp.autocapitalize = 'none';
     }
@@ -80,10 +96,10 @@ function openForm(kind, { id = null, day: d = null, values = {} } = {}) {
   const title = kind === 'catch' ? (id ? 'Edit catch' : 'New catch') : kind === 'page' ? `Day page, ${d} UTC` : f.title;
   const err = node('p', { className: 'err' });
   // the catch form is taller than a phone, so its buttons go first
-  el.replaceChildren(node('h1', { textContent: `Form EET-SWL: ${title}` }), ...(kind === 'catch' ? [buttons, err, ...rows] : [...rows, err, buttons]), ...(f.note ? [node('p', { textContent: f.note })] : []));
+  el.replaceChildren(node('h1', { textContent: `Form EET-SWL: ${title}` }), ...(kind === 'catch' ? [buttons, err, ...rows] : [...rows, err, buttons]), ...(note ? [node('p', { textContent: note })] : []));
   el.scrollTop = 0;
   hooks.redraw();
-  setTimeout(() => el.querySelector('input')?.focus({ preventScroll: true }), 0);
+  setTimeout(() => el.querySelector('input:not([readonly])')?.focus({ preventScroll: true }), 0);
 }
 function closeForm() { form = null; el.replaceChildren(); el.hidden = true; hooks.redraw(); }
 const values = () => Object.fromEntries([...el.elements].filter(x => x.name).map(x => [x.name, x.value]));
@@ -95,8 +111,9 @@ async function submit() {
   busy = true;
   fail(v.pw != null ? 'Working...' : '');
   try {
-    if (kind === 'setup') { if (v.pw !== v.pw2) throw new Error('The two do not match'); await swl.create(v.pw); opened(); }
-    else if (kind === 'unlock') { await swl.unlock(v.pw); opened(); }
+    if (kind === 'setup') { if (v.pw !== v.pw2) throw new Error('The two do not match'); await swl.create(v.pw); await swl.lock(); openForm('check'); }
+    else if (kind === 'forgot') { swl.setAside(); openForm('setup'); }
+    else if (kind === 'unlock' || kind === 'check') { await swl.unlock(v.pw); opened(); }
     else if (kind === 'restore') { await swl.restore(v.code, v.pw); opened(); }
     else if (kind === 'catch') { const c = await swl.saveCatch(v, id || (form.nid ??= swl.newId())); day = c.day === swl.utcDay() ? null : c.day; closeForm(); }
     else if (kind === 'page') { await swl.savePage(d, v); closeForm(); }
@@ -117,6 +134,19 @@ function formAct(a) {
   if (a === 'cancel') { closeForm(); swl.dropDraft().catch(() => {}); }
   else if (a === 'restore') openForm('restore');
   else if (a === 'back') openForm('setup');
+  else if (a === 'forgot') openForm('forgot');
+  else if (a === 'locked') openForm('unlock');
+  else if (a === 'new') { swl.setAside(); openForm('setup'); }
+  else if (a === 'show') {
+    const ps = [...el.querySelectorAll('[name=pw], [name=pw2]')], hide = ps[0].type === 'text';
+    for (const p of ps) p.type = hide ? 'password' : 'text';
+    el.querySelector('[data-f=show]').textContent = hide ? '[ SHOW ]' : '[ HIDE ]';
+  }
+  else if (a === 'copy') {
+    const pw = el.elements.pw.value;
+    if (!pw) return fail('Type or generate a password first');
+    navigator.clipboard.writeText(pw).then(() => fail('Copied. Paste it somewhere safe now.')).catch(() => fail('Could not copy. Tap SHOW and write it down.'));
+  }
   else if (a === 'delete') {
     if (!sure) { sure = true; el.querySelector('[data-f=delete]').textContent = '[ SURE? DELETE ]'; return; }
     swl.removeCatch(form.id).catch(() => {});
@@ -149,6 +179,7 @@ export function action(arg) {
   else if (what === 'page') openForm('page', { day: today(), values: swl.data.pages[today()] || {} });
   else if (what === 'station') openForm('station', { values: swl.data.set });
   else if (what === 'find') openForm('find', { values: { q: query || '' } });
+  else if (what === 'remember') swl.setRemember(v === 'on');
   else if (what === 'export') return save(v);
   hooks.redraw();
 }
@@ -205,6 +236,8 @@ export function panel(state, w) {
   const s = swl.data.set;
   lines.push(...wrap(s.ant || s.rx || s.loc ? `Antenna: ${s.ant || '--'}\nReceiver: ${s.rx || '--'}\nLocation: ${s.loc || '--'}` : 'Set your antenna, receiver and location once with STATION.', w, 'dim'));
   lines.push(...flow([btn('STATION', 'swl:station'), btn('SAVE CSV', 'swl:export:csv'), btn('SAVE TXT', 'swl:export:txt'), btn('LOCK', 'swl:lock')], w), blank());
+  const on = swl.remembers();
+  lines.push(...wrap(on ? 'This device is remembered: SWL opens the log without the password, for anyone using it.' : 'The password is asked for every time.', w, 'dim'), L(btn(on ? 'ASK FOR PASSWORD' : 'REMEMBER THIS DEVICE', `swl:remember:${on ? 'off' : 'on'}`)), blank());
   const i = swl.info;
   lines.push(...wrap(`Backup code ${swl.showCode(swl.code())}`, w, 'mid'));
   lines.push(...wrap(`${i.syncError ? `Backup problem: ${i.syncError}. ` : ''}${i.backedUp ? `Backed up ${ago(i.backedUp)}.` : 'Not backed up yet.'} On a new device, SWL then RESTORE A BACKUP needs this code and your password. Saved CSV and TXT files are not encrypted.`, w, i.syncError ? 'hi' : 'dim'));
