@@ -2,14 +2,15 @@
 // the air now. The schedule is EiBi's (data/shortwave.json, built by tools/mkschedule.py) and
 // is kept for offline use. A match is only ever probable: the station's own ID settles it.
 
-import { parseFreq } from './swl.js?v=202612261415';
-import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261415';
-import { fmtTime, sunAltitude } from './util.js?v=202612261415';
-import { load, save } from './store.js?v=202612261415';
+import { parseFreq } from './swl.js?v=202612261424';
+import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261424';
+import { fmtTime, sunAltitude } from './util.js?v=202612261424';
+import { load, save } from './store.js?v=202612261424';
 
-let S = null, failed = '', loading = null, hooks = { redraw() {}, log() {}, top() {} };
+let S = null, failed = '', loading = null, hooks = { redraw() {}, log() {}, top() {}, go() {} };
 let view = 'freq';                       // 'freq', 'now' or 'find'
 let typed = '', khz = null, query = '', pick = null;
+let ear = null;                          // LISTEN open: {khz, name, mode, rx, heard}
 let opt = { win: 10, lang: '', kind: '', ...load('tune', {}) };
 
 export function init(h) { hooks = h; }
@@ -164,10 +165,57 @@ export function find(q) {
   return S.rows.filter(r => names[r[4]]);
 }
 
+// ------------------------------------------------------------------ online receivers
+// Other people's receivers, opened on their own page: they are plain http, so a player inside
+// EET is not possible. Volunteers run them; any one can be full or gone, hence several.
+// [name, address, lat, lon]; WebSDRs (as opposed to KiwiSDRs) take the frequency differently.
+export const RECEIVERS = [
+  ['Austin, TX (AG5RT 1)', 'http://ctxsdr.proxy.kiwisdr.com', 30.43, -97.70],
+  ['Austin, TX (AG5RT 2)', 'http://22733.proxy.kiwisdr.com', 30.43, -97.69],
+  ['New Braunfels, TX (N5SNT)', 'http://home.jeffreyrandow.org:8075', 29.67, -98.12],
+  ['Houston, TX', 'http://22156.proxy.kiwisdr.com:8073', 29.43, -95.27],
+  ['Fuquay-Varina, NC (NE4DX)', 'http://ne4dx.proxy.kiwisdr.com', 35.58, -78.78],
+  ['Rochester, NY', 'http://jimlill.com:8073', 43.13, -77.58],
+  ['Twente, Netherlands (WebSDR)', 'http://websdr.ewi.utwente.nl:8901', 52.24, 6.85],
+];
+const MAP = 'http://rx.kiwisdr.com';
+export function receivers(here = HERE) {
+  const gone = opt.rxOff || [];
+  return [...(opt.rx || []).map(([name, url]) => ({ name, url, mine: true })),
+    ...RECEIVERS.filter(r => !gone.includes(r[1])).map(([name, url, lat, lon]) => ({ name, url, km: distance([lat, lon], here) })).sort((a, b) => a.km - b.km)];
+}
+export function link(url, f, mode) {
+  const base = url.replace(/\/+$/, ''), m = mode.toLowerCase();
+  return /websdr/i.test(url) || /:890\d$/.test(base) ? `${base}/?tune=${f}${m}` : `${base}/?f=${f}${m}z8`;
+}
+// TUNE RX, TUNE RX ADD <address> [name], TUNE RX REMOVE <n>, TUNE RX RESET
+function rxCommand(a) {
+  const add = /^add\s+(\S+)\s*(.*)$/i.exec(a), del = /^remove\s+(\d+)$/i.exec(a);
+  if (add) {
+    let u;
+    try { u = new URL(/^https?:\/\//i.test(add[1]) ? add[1] : `http://${add[1]}`); } catch { return hooks.log('TUNE RX ADD <address> [name]'); }
+    if (!u.hostname.includes('.')) return hooks.log('TUNE RX ADD <address> [name]');
+    const at = u.origin.toLowerCase();
+    opt.rx = [...(opt.rx || []).filter(r => r[1] !== at), [ascii(add[2]).slice(0, 40) || u.host, at]];
+    hooks.log('Receiver added');
+  } else if (del) {
+    const r = receivers(hooks.here?.() || HERE)[del[1] - 1];
+    if (!r) return hooks.log('TUNE RX: no such number');
+    if (r.mine) opt.rx = opt.rx.filter(x => x[1] !== r.url); else opt.rxOff = [...(opt.rxOff || []), r.url];
+    hooks.log(`Removed ${r.name}`);
+  } else if (/^reset$/i.test(a)) { delete opt.rx; delete opt.rxOff; hooks.log('Receiver list reset'); }
+  else if (a) return hooks.log('TUNE RX ADD <address> [name], REMOVE <n> or RESET');
+  keep();
+  ear ??= { khz: khz || 10000, name: khz ? '' : 'WWV', mode: 'AM', rx: '', heard: '' };
+  view = 'freq';
+}
+
 // ------------------------------------------------------------------ commands and taps
 export function command(arg) {
   const a = arg.trim();
+  if (!/^rx\b/i.test(a)) ear = null;
   if (/^now$/i.test(a)) view = 'now';
+  else if (/^rx\b/i.test(a)) rxCommand(a.slice(2).trim());
   else if (/^find\b/i.test(a)) { query = a.slice(4).trim(); view = 'find'; }
   else if (a) {
     const f = parseFreq(a);
@@ -183,6 +231,13 @@ const keep = () => save('tune', opt);
 
 export function action(arg) {
   const [what, ...rest] = arg.split(':'), v = rest.join(':');
+  if (what === 'listen') { const [f, mode, ...n] = rest; ear = { khz: +f, mode, name: n.join(':'), rx: '', heard: '' }; hooks.top(); return hooks.redraw(); }
+  if (what === 'mode') { if (ear) ear.mode = v; return hooks.redraw(); }
+  if (what === 'rx') { const r = receivers(hooks.here?.() || HERE)[+v]; if (ear && r) { ear.rx = r.name; ear.heard = ''; hooks.go(link(r.url, ear.khz, ear.mode)); } return hooks.redraw(); }
+  if (what === 'map') return hooks.go(MAP);
+  if (what === 'heard') { if (ear) ear.heard = v; return hooks.redraw(); }
+  if (what !== 'pick') ear = null;
+  if (what === 'back') { hooks.top(); return hooks.redraw(); }
   if (what === 'key') {
     pick = null;
     if (v === 'clr') { typed = ''; khz = null; }
@@ -206,6 +261,33 @@ const local = ms => fmtTime(new Date(ms).toISOString());
 const miles = (r, here) => { const [, lat, lon] = S.places[r[7]]; return lat == null ? '' : `, ${(Math.round(distance([lat, lon], here) / 16.09) * 10).toLocaleString('en-US')} mi`; };
 const NOTES = { irr: 'Irregular.', alt: 'Alternative frequency, not usually in use.', test: 'Test transmission.', tent: 'Schedule not certain.', LSB: 'LSB.', USB: 'USB.' };
 
+const modeOf = r => (r[8] === 'LSB' ? 'LSB' : r[8] === 'USB' || /\(USB\)/.test(S.stations[r[4]]) || (kindOf(r) === 'Utility' && r[5] && r[5][0] !== '-') ? 'USB' : 'AM');
+const VERDICT = {
+  same: 'Both hear it. This is a real signal, not an image or local noise.',
+  diff: 'Two different programs. Yours may be an image or leakage from a strong local station, or a neighboring frequency. Lift the antenna off any metal and check the AM band for the same audio.',
+  none: 'Not heard there. It may be an image, local noise, or a path open only to you. Try a second receiver before deciding.',
+};
+function listenLines(here, w) {
+  const lines = [], list = receivers(here);
+  lines.push(...flow([seg(`${ear.khz} kHz`, 'hi'), ...['AM', 'USB', 'LSB'].map(m => btn(m, `tune:mode:${m}`, ear.mode === m)), btn('BACK', 'tune:back')], w));
+  if (ear.name) lines.push(...wrap(ear.name, w, 'mid'));
+  lines.push(blank());
+  if (ear.rx) {
+    lines.push(L(seg('IMAGE TEST', 'mid')), ...wrap(`Your radio against ${ear.rx}:`, w));
+    lines.push(...flow([['same', 'SAME'], ['diff', 'DIFFERENT'], ['none', 'NOT HEARD']].map(([k, t]) => btn(t, `tune:heard:${k}`, ear.heard === k)), w));
+    if (ear.heard) lines.push(...wrap(VERDICT[ear.heard], w, 'hi'));
+    lines.push(blank());
+  }
+  lines.push(L(seg('ONLINE RECEIVERS', 'mid')));
+  list.forEach((r, i) => {
+    const a = `tune:rx:${i}`, n = `${i + 1}. `, far = r.km == null ? 'yours' : `${Math.round(r.km / 1.609).toLocaleString('en-US')} mi`;
+    wrap(`${r.name}, ${far}`, w - n.length, r.name === ear.rx ? 'hi' : '', a).forEach((ln, k) => lines.push([seg(k ? '   ' : n, 'mid', a), ...ln]));
+    lines.push(blank());
+  });
+  lines.push(L(btn('MAP OF ALL RECEIVERS', 'tune:map')), blank());
+  lines.push(...wrap('Each opens its own page, already tuned. It needs a connection and runs a few seconds behind the air. Volunteers run these, so one may be full or off: try the next. Change the list with TUNE RX ADD <address> <name> and TUNE RX REMOVE <n>.', w, 'dim'));
+  return lines;
+}
 function entry(x, here, w, isOn) {
   const { r, air } = x, act = `tune:find:${S.stations[r[4]]}`, lines = [];
   const add = (t, c = '') => { for (const ln of wrap(t, w - 2, c, act)) lines.push([seg('  ', '', act), ...ln]); };
@@ -216,6 +298,7 @@ function entry(x, here, w, isOn) {
   add(`From ${S.places[r[7]][0]}${miles(r, here)}`, 'mid');
   add(air.always ? 'On all day' : isOn ? `On until ${z(air.end)}Z (${local(air.end)})` : `On ${z(air.start)}-${z(air.end)}Z (from ${local(air.start)})`, 'mid');
   if (NOTES[r[8]]) add(NOTES[r[8]], 'dim');
+  if (isOn) lines.push([seg('  '), btn('LISTEN', `tune:listen:${r[0]}:${modeOf(r)}:${S.stations[r[4]]}`)]);
   lines.push(blank());
   return lines;
 }
@@ -242,7 +325,7 @@ export function panel(state, w) {
   const now = Date.now(), here = state.loc ? [state.loc.lat, state.loc.lon] : HERE;
   const lines = [L('Form EET-TUNE:'), L('Shortwave Schedule'), blank()];
   const done = () => ({ lines, anchors: {} });
-  lines.push(...flow([btn('FREQUENCY', 'tune:view:freq', view === 'freq'), btn('ON NOW', 'tune:view:now', view === 'now')], w), blank());
+  lines.push(...flow([btn('FREQUENCY', 'tune:view:freq', view === 'freq' && !ear), btn('ON NOW', 'tune:view:now', view === 'now' && !ear)], w), blank());
   if (!S) {
     if (failed) lines.push(...wrap(`The schedule could not be loaded (${failed}). Open EET once with a connection to keep a copy.`, w, 'inv'), L(btn('RETRY', 'tune:retry')));
     else { open(); lines.push(L(seg('Loading the schedule...', 'dim'))); }
@@ -250,7 +333,8 @@ export function panel(state, w) {
   }
   lines.push(...wrap(`${z(now)}Z (${fmtTime(new Date(now).toISOString(), true)})`, w, 'mid'));
 
-  if (view === 'now') {
+  if (ear) lines.push(...listenLines(here, w));
+  else if (view === 'now') {
     lines.push(...filters(w, false));
     const { bands, soon } = onNow(now, here);
     const row = (x, t) => { const a = `tune:to:${x.r[0]}`, name = `  ${S.stations[x.r[4]]}`, tail = `  ${t || langName(x.r)}`, room = w - 7 - (t ? tail.length : 0), n = name.slice(0, room); return [seg(String(x.r[0]).padStart(7), 'hi', a), seg(n, '', a), ...(7 + n.length + tail.length <= w ? [seg(tail, 'mid', a)] : [])]; };
@@ -271,7 +355,7 @@ export function panel(state, w) {
   } else if (khz == null) {
     lines.push(blank(), L(seg(typed || '-----', 'hi'), seg('  kHz, or MHz with a point (15.155)', 'dim')), blank(), ...keypad(w), blank());
   } else {
-    lines.push(...flow([seg(`${khz} kHz`, 'hi'), btn('-5', 'tune:step:-5'), btn('+5', 'tune:step:5'), btn('NEW', 'tune:edit')], w), blank(), ...filters(w, true));
+    lines.push(...flow([seg(`${khz} kHz`, 'hi'), btn('-5', 'tune:step:-5'), btn('+5', 'tune:step:5'), btn('NEW', 'tune:edit'), btn('LISTEN', `tune:listen:${khz}:AM:`)], w), blank(), ...filters(w, true));
     const { on, off } = lookup(khz, now, here);
     if (khz >= 520 && khz <= 1710) lines.push(...wrap('US and Canadian stations on the AM broadcast band are not in this schedule.', w, 'hi'), blank());
     let last = '';

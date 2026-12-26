@@ -58,6 +58,29 @@ test('filters keep what is not known', () => {
   tune.action('kind:');
 });
 
+test('online receivers: nearest first, links already tuned, and a list of your own', () => {
+  tune.use(book());
+  const opened = [], said = [];
+  tune.init({ redraw() {}, top() {}, log: t => said.push(t), go: u => opened.push(u), here: () => HERE });
+  assert.match(tune.receivers(HERE)[0].name, /^Austin/);
+  assert.equal(tune.link('http://a.proxy.kiwisdr.com', 15160, 'AM'), 'http://a.proxy.kiwisdr.com/?f=15160amz8');
+  assert.equal(tune.link('http://websdr.ewi.utwente.nl:8901', 14250.5, 'USB'), 'http://websdr.ewi.utwente.nl:8901/?tune=14250.5usb');
+  tune.command('rx add sdr.example.net:8073 Porch');
+  assert.deepEqual([tune.receivers(HERE)[0].name, tune.receivers(HERE)[0].url], ['Porch', 'http://sdr.example.net:8073']);
+  tune.command('rx add javascript:alert(1)');
+  assert.ok(tune.receivers(HERE).every(r => /^https?:/.test(r.url)));
+  tune.action('listen:15160:AM:Radio Marti');
+  tune.action('rx:0');
+  assert.deepEqual(opened, ['http://sdr.example.net:8073/?f=15160amz8']);
+  tune.action('heard:none');
+  const text = tune.panel({ loc: { lat: 30.5, lon: -97.8 } }, 40).lines.map(l => l.map(s => s.t).join('')).join(' ');
+  assert.match(text, /second receiver/);
+  tune.command('rx remove 1');
+  assert.match(tune.receivers(HERE)[0].name, /^Austin/);
+  tune.command('rx reset');
+  tune.command('');
+});
+
 test('the stored schedule is whole', () => {
   assert.match(real.season, /^[AB]\d\d$/);
   assert.ok(real.rows.length > 3000);
@@ -76,7 +99,7 @@ test('ON NOW and FIND, from the stored schedule', () => {
 
 test('the panel fits a phone', () => {
   tune.use(real);
-  for (const c of ['', '15155', '9.93', 'now', 'find marti', 'find zzzz', '1040']) for (const w of [40, 100]) {
+  for (const c of ['', '15155', '9.93', 'now', 'find marti', 'find zzzz', '1040', 'rx']) for (const w of [40, 100]) {
     tune.command(c);
     const { lines } = tune.panel({ loc: { lat: 30.5, lon: -97.8 } }, w);
     for (const ln of lines) assert.ok(ln.reduce((n, s) => n + s.t.length, 0) <= w, `${c}: ${ln.map(s => s.t).join('')}`);

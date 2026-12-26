@@ -90,6 +90,12 @@ test('the app in a browser', { skip }, async t => {
         await tap('tune:key:go');
         await until(/PROBABLE[\s\S]*6030 {2}Radio Marti[\s\S]*Spanish to Cuba/, 'the station 5 kHz up');
         await shot('result');
+        await tap('tune:listen:6030:AM:Radio Marti');
+        await until(/ONLINE RECEIVERS[\s\S]*Austin/, 'the receivers');
+        await pg.evaluate(() => { window.open = u => { window.opened = u; }; });
+        await tap('tune:rx:0');
+        assert.match(await pg.evaluate(() => window.opened), /\?f=6030amz8$/);
+        await shot('listen');
         await pg.fill('#cmd', 'tune now'); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(400);
         await until(/49 m[\s\S]*Radio Marti/, 'on now');
         await until(/STARTING WITHIN THE HOUR[\s\S]*7435/, 'and soon');
