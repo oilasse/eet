@@ -495,6 +495,14 @@ export default {
         const r = await remStub(env).fetch(`https://do/notes-${url.pathname.slice(7)}`, { method: 'POST', body: JSON.stringify({ dev: await sha(`notes:${code}`), notes: body.notes, at: body.at }) });
         return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
       }
+      // an encrypted log's backup, filed the same way; only its owner's password can read it
+      if (url.pathname === '/swl/get' || url.pathname === '/swl/put') {
+        if (!env.REM) return json({ error: 'backup not configured' }, 503, headers);
+        const code = String(body.code || '');
+        if (!/^[A-HJ-NP-Z2-9]{16}$/.test(code)) return json({ error: 'bad backup code' }, 400, headers);
+        const r = await remStub(env).fetch(`https://do/swl-${url.pathname.slice(5)}`, { method: 'POST', body: JSON.stringify({ dev: await sha(`swl:${code}`), blob: body.blob, rev: body.rev }) });
+        return new Response(r.body, { status: r.status, headers: { ...headers, 'Content-Type': 'application/json' } });
+      }
       const endpoint = body.subscription?.endpoint || body.endpoint;
       if (!endpoint || !/^https:\/\//.test(endpoint)) return json({ error: 'missing subscription' }, 400, headers);
       const dev = await sha(endpoint);

@@ -1,30 +1,31 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612261219';
-import { load, save, settings, saveSettings } from './store.js?v=202612261219';
-import * as api from './api.js?v=202612261219';
-import * as P from './panels.js?v=202612261219';
-import * as audio from './audio.js?v=202612261219';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612261219';
-import { Grid, Screen } from './grid.js?v=202612261219';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612261219';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612261219';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612261219';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612261219';
-import * as rsrc from './radarsrc.js?v=202612261219';
-import * as std from './radar.js?v=202612261219';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612261219';
-import * as score from './nowscore.js?v=202612261219';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612261219';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612261219';
-import * as ambient from './ambient.js?v=202612261219';
-import * as tk from './timekeep.js?v=202612261219';
-import * as hol from './holidays.js?v=202612261219';
-import * as wk from './work.js?v=202612261219';
-import * as nt from './notes.js?v=202612261219';
-import * as tools from './tools.js?v=202612261219';
-import * as wake from './wake.js?v=202612261219';
-import { shutter } from './shutter.js?v=202612261219';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612261219';
-import * as push from './push.js?v=202612261219';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612261236';
+import { load, save, settings, saveSettings } from './store.js?v=202612261236';
+import * as api from './api.js?v=202612261236';
+import * as P from './panels.js?v=202612261236';
+import * as audio from './audio.js?v=202612261236';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612261236';
+import { Grid, Screen } from './grid.js?v=202612261236';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612261236';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612261236';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612261236';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612261236';
+import * as rsrc from './radarsrc.js?v=202612261236';
+import * as std from './radar.js?v=202612261236';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612261236';
+import * as score from './nowscore.js?v=202612261236';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612261236';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612261236';
+import * as ambient from './ambient.js?v=202612261236';
+import * as tk from './timekeep.js?v=202612261236';
+import * as hol from './holidays.js?v=202612261236';
+import * as wk from './work.js?v=202612261236';
+import * as nt from './notes.js?v=202612261236';
+import * as swl from './swlui.js?v=202612261236';
+import * as tools from './tools.js?v=202612261236';
+import * as wake from './wake.js?v=202612261236';
+import { shutter } from './shutter.js?v=202612261236';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612261236';
+import * as push from './push.js?v=202612261236';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -315,10 +316,10 @@ function draw() {
 let panelCache = { key: null, out: null };
 function panelOut(w) {
   // TIME and WORK count down live
-  const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : 0;
+  const live = state.panel === 'time' || state.panel === 'work' ? Math.floor(Date.now() / 1000) : state.panel === 'swl' ? Math.floor(Date.now() / 60e3) : 0;
   const key = `${state.panel}|${w}|${version}|${settings.units}|${live}`;
   if (panelCache.key !== key) {
-    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel, notes: P.notesPanel }[state.panel] || P.now;
+    const fn = { now: P.now, brief: P.brief, hourly: P.hourly, week: P.week, meteo: P.meteo, models: P.modelsPanel, alerts: P.alerts, afd: P.afd, spc: P.spc, loc: P.loc, sys: P.sys, help: P.help, time: P.time, news: P.news, work: P.workPanel, ride: P.ridePanel, notes: P.notesPanel, swl: swl.panel }[state.panel] || P.now;
     panelCache = { key, out: fn(state, w) };
   }
   return panelCache.out;
@@ -327,6 +328,7 @@ function panelOut(w) {
 function compose() {
   const G = new Grid(rows, cols);
   applyDim();
+  if (state.panel !== 'swl' || takeoverAlerts.length || timerRing || (alarm && !alarm.snoozeUntil) || clockOn) swl.place(null);
   if (takeoverAlerts.length) {
     drawTakeover(G);
     screen.draw(G);
@@ -372,6 +374,7 @@ function compose() {
   else {
     mapEl.hidden = true;
     drawPanel(G);
+    if (state.panel === 'swl') swl.place({ x: l.body.c0 * cw, y: l.body.r0 * lh, w: l.body.w * cw, h: l.body.h * lh });
   }
   // side
   if (l.side) {
@@ -1776,7 +1779,7 @@ function tickerExtras() {
 function show(panel) {
   state.panel = panel;
   const grp = groupOf(panel);
-  if (grp && grp[1].length > 1 && lastTab[grp[0]] !== panel) { lastTab[grp[0]] = panel; save('lastTab', lastTab); }
+  if (panel !== 'swl' && grp && grp[1].length > 1 && lastTab[grp[0]] !== panel) { lastTab[grp[0]] = panel; save('lastTab', lastTab); }
   if (panel === 'time') tk.sync().then(ok => { if (ok) invalidate(); }).catch(() => {});
   if (panel === 'news') tick();
   if (panel === 'sys') { state.updated.health = 0; tick(); }
@@ -1849,6 +1852,26 @@ function applyCells() {
   invalidate();
 }
 
+// The shortwave log's tab is under DAY only from the SWL command until the log locks.
+function swlTab(on) {
+  const day = GROUPS.find(g => g[0] === 'DAY')[1], i = day.indexOf('swl');
+  if (on && i < 0) { day.push('swl'); TABS.push(['swl', 'SWL']); }
+  if (!on && i >= 0) { day.splice(i, 1); TABS.splice(TABS.findIndex(t => t[0] === 'swl'), 1); }
+}
+function swlLock() {
+  const done = swl.lock();
+  swlTab(false);
+  panelCache = { key: null, out: null };
+  for (let i = logLines.length - 1; i >= 0; i--) if (/  SWL\b/.test(logLines[i])) logLines.splice(i, 1);
+  if (state.panel === 'swl') { state.panel = 'now'; state.scroll.swl = 0; }
+  if (layout) compose();                  // now, not on the next frame: there may not be one
+  return done;
+}
+swl.init($('#swl'), { redraw: () => invalidate(), log: t => log(t), lock: swlLock, top: () => { state.scroll.swl = 0; }, shown: () => !document.hidden });
+document.addEventListener('visibilitychange', () => { if (document.hidden && swl.isOpen()) swlLock(); });
+window.addEventListener('pagehide', () => { if (swl.isOpen()) swlLock(); });
+setInterval(() => { if (swl.idle() && GROUPS.some(g => g[1].includes('swl'))) swlLock(); }, 5000);
+
 function act(a) {
   audio.keyClick();
   const [kind, ...rest] = a.split(':');
@@ -1864,6 +1887,7 @@ function act(a) {
   if (kind === 'remdone') { state.remCard = null; return invalidate(); }
   if (kind === 'timerstop') return stopTimerRing();
   if (kind === 'note') { const n = nt.toggle(arg); if (n) log(`${n.done ? 'Done' : 'Not done'}: ${n.text}`); return invalidate(); }
+  if (kind === 'swl') return swl.action(arg);
   if (kind === 'notedel') { nt.remove(arg); return invalidate(); }
   if (kind === 'workday') { state.workSel = state.workSel === arg ? null : arg; return invalidate(); }
   if (kind === 'workdone') { state.workSel = null; return invalidate(); }
@@ -2741,6 +2765,12 @@ function exec(raw) {
     log(`${C === 'TODO' ? 'To-do' : 'Note'} saved`);
     return invalidate();
   }
+  if (C === 'SWL') {
+    if (A === 'LOCK') return void swlLock();
+    swlTab(true);
+    show('swl');
+    return swl.command(arg);
+  }
   if (C === 'NOTES' && (A === 'CODE' || /^RESTORE\b/.test(A))) return notesCommand(arg, A);
   if (C === 'NOTES' || C === 'TODOS') return show('notes');
   if (C === 'CLEAR' && A === 'DONE') { log(`Cleared ${nt.clearDone()} done to-do(s)`); return invalidate(); }
@@ -2880,9 +2910,11 @@ cmdEl.addEventListener('keydown', e => {
     cmdEl.value = '';
     draw();
     if (v.trim()) {
-      history.push(v.trim());
-      while (history.length > 50) history.shift();
-      save('history', history);
+      if (!/^\s*swl\b/i.test(v)) {            // history is stored as plain text
+        history.push(v.trim());
+        while (history.length > 50) history.shift();
+        save('history', history);
+      }
       hIdx = history.length;
       exec(v);
     }
@@ -2890,6 +2922,7 @@ cmdEl.addEventListener('keydown', e => {
 });
 
 document.addEventListener('keydown', e => {
+  if (e.target.closest?.('#swl')) return;
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (takeoverAlerts.length) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); acknowledge(); }
@@ -2942,10 +2975,12 @@ async function checkUpdate(force) {
   if (!latest) { if (force) log('Could not reach the server to check for updates.'); return; }
   if (latest === APP_VERSION && !force) return;
   if (latest === APP_VERSION) log(`Up to date (${APP_VERSION}). Reloading anyway.`);
+  if (!force && swl.isOpen()) return;       // the next check gets it
   // one automatic try per version so a stale CDN can't loop us
   if (!force && sessionStorage.getItem('eet.updTried') === latest) return;
   sessionStorage.setItem('eet.updTried', latest);
   if (!force && clockOn && ambient.isRunning()) { log(`Update ${latest} ready; it applies when you leave the clock or type UPDATE.`); return; }
+  if (swl.isOpen()) await swlLock();
   try { for (const k of await caches.keys()) if (k.startsWith('eet-')) await caches.delete(k); } catch { /* no cache api */ }
   try { const reg = await navigator.serviceWorker?.getRegistration(); await reg?.update(); } catch { /* ignore */ }
   location.reload();

@@ -1,6 +1,6 @@
 // NEXT RAIN on NOW: the first rain past the radar nowcast's two hours, from the NWS hourly
 // forecast. Within the nowcast's reach its own line answers instead.
-import { fmtTime, dayName, localHour } from './util.js?v=202612261219';
+import { fmtTime, dayName, localHour } from './util.js?v=202612261236';
 
 export const RAIN_POP = 30;            // chance (%) that counts as rain
 const HOUR = 3600e3, GAP = 3;          // hours under RAIN_POP that end a spell

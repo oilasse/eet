@@ -6,7 +6,7 @@
 // strong gusts rattling the pane) and adds the terminal itself: a cooling fan, faint mains
 // hum, drive seeks when data comes in and relay clicks when the log prints.
 
-import * as drone from './drone.js?v=202612261219';
+import * as drone from './drone.js?v=202612261236';
 
 let ctx = null;
 let out = null;

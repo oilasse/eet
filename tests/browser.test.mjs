@@ -67,6 +67,94 @@ test('the app in a browser', { skip }, async t => {
   const base = `http://127.0.0.1:${srv.address().port}/`;
   const browser = await pw.chromium.launch({ executablePath: chrome, args: ['--no-sandbox'] });
   try {
+    for (const [name, width, height] of [['phone', 390, 760], ['desktop', 1280, 800]]) {
+      await t.test(`shortwave log, ${name}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+        await ctx.route(u => !u.href.startsWith(base), r => {
+          const hit = DATA.find(([re]) => re.test(r.request().url()));
+          return r.fulfill({ status: hit ? 200 : 503, body: JSON.stringify(hit ? hit[1] : {}), headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' } });
+        });
+        const pg = await ctx.newPage(), errors = [];
+        pg.on('pageerror', e => errors.push(e.stack || String(e)));
+        await pg.clock.install({ time: NOW });
+        await ctx.addInitScript(() => { if (!localStorage.getItem('eet.loc')) localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })); });
+        const open = async () => { await pg.goto(base); await pg.clock.runFor(2500); };
+        const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+        const until = async (re, what) => { for (let i = 0; i < 80 && !re.test(await text()); i++) { await pg.clock.runFor(100); await new Promise(z => setTimeout(z, 50)); } assert.match(await text(), re, what); };
+        const tap = async a => { for (let i = 0; i < 9 && !(await pg.locator(`[data-a="${a}"]`).count()); i++) { await pg.evaluate(key => { document.dispatchEvent(new KeyboardEvent('keydown', { key })); }, i < 5 ? 'PageDown' : 'PageUp'); await pg.clock.runFor(100); } await pg.locator(`[data-a="${a}"]`).first().click({ timeout: 5000 }); await pg.clock.runFor(400); };
+        const cmd = async c => { await pg.fill('#cmd', c); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(400); };
+        const fill = async v => { for (const [k, x] of Object.entries(v)) await (k === 'mode' ? pg.selectOption('#swl [name=mode]', x) : pg.fill(`#swl [name=${k}]`, x)); };
+        const go = async () => { await pg.click('#swl button[type=submit]'); await pg.clock.runFor(200); };
+        const shot = async n => { if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/${name}-swl-${n}.png` }); };
+        await open();
+        await tap('group:DAY');
+        assert.doesNotMatch(await text(), /SWL/, 'no tab until the command');
+        await cmd('swl');
+        assert.match(await text(), /SWL/);
+        await shot('setup');
+        await fill({ pw: 'long wire at dusk', pw2: 'long wire at dawn' });
+        await go();
+        await pg.waitForFunction(() => /do not match/.test(document.querySelector('#swl .err').textContent));
+        await fill({ pw2: 'long wire at dusk' });
+        await go();
+        await until(/Shortwave Log/, 'open');
+        await tap('swl:station');
+        await fill({ ant: '40 ft wire', rx: 'R75', loc: 'Back porch' });
+        await go();
+        await until(/Receiver: R75/, 'the station is kept');
+        await tap('swl:add');
+        assert.equal(await pg.inputValue('#swl [name=ant]'), '40 ft wire', 'and filled in');
+        assert.equal(await pg.inputValue('#swl [name=utc]'), '0230');
+        await pg.locator('#swl [name=station]').pressSequentially('Voice of Greece');
+        assert.equal(await pg.inputValue('#cmd'), '', 'typing stays in the form');
+        await fill({ khz: '9420', mode: 'AM', sig: '45444', lang: 'Greek', notes: 'Folk music, slow fades' });
+        await shot('form');
+        await go();
+        await until(/9420 kHz AM/, 'the catch is listed');
+        assert.match(await text(), /0230Z \(Thu 8:30 PM CST\)/);
+        await cmd('swl 4625 usb the buzzer 34333');
+        await until(/2 catches/, 'and one from the command line');
+        await tap('swl:page');
+        await fill({ cond: 'SFI 150, K 2', text: 'Quiet band until 0200.' });
+        await go();
+        await until(/Conditions: SFI 150/, 'the day page');
+        await shot('day');
+        await cmd('swl find greece');
+        await until(/1 catch matching/, 'find');
+        await cmd('swl 2026-12-18');
+
+        // locks when the app is left, keeping a half-typed form, and nothing readable is stored
+        await tap('swl:add');
+        await fill({ khz: '6070', notes: 'half typed' });
+        await pg.evaluate(() => { Object.defineProperty(document, 'hidden', { configurable: true, value: true }); document.dispatchEvent(new Event('visibilitychange')); });
+        assert.doesNotMatch(await text(), /SWL|Greece/, 'gone at once');
+        assert.equal(await pg.evaluate(() => document.querySelector('#swl').childElementCount), 0);
+        await new Promise(z => setTimeout(z, 300));
+        const stored = await pg.evaluate(() => JSON.stringify({ ...localStorage }));
+        assert.match(stored, /eet\.swl/);
+        assert.doesNotMatch(stored, /Greece|buzzer|half typed|40 ft|Quiet band|dusk|swl find/i);
+        await open();
+        assert.doesNotMatch(await text(), /SWL/);
+        await cmd('swl');
+        await fill({ pw: 'not the password' });
+        await go();
+        await pg.waitForFunction(() => /Wrong password/.test(document.querySelector('#swl .err').textContent));
+        await shot('locked');
+        await fill({ pw: 'long wire at dusk' });
+        await go();
+        await pg.waitForFunction(() => document.querySelector('#swl [name=khz]')?.value === '6070');
+        assert.equal(await pg.inputValue('#swl [name=notes]'), 'half typed');
+        await pg.click('#swl [data-f=cancel]');
+        await until(/Voice of Greece/, 'still there');
+
+        // idle for ten minutes
+        await pg.clock.fastForward(11 * 60e3);
+        await pg.clock.runFor(6000);
+        assert.doesNotMatch(await text(), /SWL|Greece/, 'idle lock');
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
     for (const [name, width, height] of [['phone', 390, 760], ['landscape', 844, 390], ['desktop', 1280, 800]]) {
       await t.test(name, async () => {
         const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });

@@ -13,6 +13,7 @@
 //   /note     {dev, title, ok, why}     a send made elsewhere in the worker (not public)
 //   /beat     {}                        the cron ran (not public)
 //   /notes-get, /notes-put  {dev}       notes backup; dev = hash of the backup code
+//   /swl-get, /swl-put  {dev, blob, rev}  encrypted log backup, filed the same way
 
 import { sendPush } from './webpush.js';
 import { omRideUrl, rideHours, hourAt, tripCheck, DEFAULT_LIMITS } from '../../js/ride.js';
@@ -215,6 +216,22 @@ export class Reminders {
       if (old && old.at > at) return Response.json(old);
       await this.state.storage.put(`n:${dev}`, { notes, at });
       return Response.json({ ok: true, at });
+    }
+    // encrypted log backup. A put must name the revision it replaces; otherwise it gets back
+    // the copy that is here, to merge and try again.
+    if (url.pathname === '/swl-get') {
+      return Response.json((await this.state.storage.get(`s:${dev}`)) || { blob: null, rev: 0 });
+    }
+    if (url.pathname === '/swl-put') {
+      const x = b.blob || {}, b64 = (v, n) => typeof v === 'string' && v.length > 0 && v.length <= n && /^[A-Za-z0-9+/]+={0,2}$/.test(v);
+      if (!b64(x.salt, 64) || !b64(x.iv, 32) || !(x.iter > 0)) return Response.json({ error: 'bad backup' }, { status: 400 });
+      if (typeof x.ct === 'string' && x.ct.length > 1.8e6) return Response.json({ error: 'the log is too big to back up' }, { status: 413 });
+      if (!b64(x.ct, 1.8e6)) return Response.json({ error: 'bad backup' }, { status: 400 });
+      const old = await this.state.storage.get(`s:${dev}`);
+      if (old && old.rev !== +b.rev) return Response.json({ ok: false, ...old });
+      const rev = (old?.rev || 0) + 1;
+      await this.state.storage.put(`s:${dev}`, { blob: { v: 1, salt: x.salt, iter: +x.iter, iv: x.iv, z: !!x.z, ct: x.ct }, rev });
+      return Response.json({ ok: true, rev });
     }
     if (url.pathname === '/cancel') {
       await this.state.storage.delete(`i:${dev}:${String(b.id || '').replace(/[^\w-]/g, '')}`);

@@ -116,6 +116,28 @@ body.clock.dimfx #fx-vignette { display: none; }
 }
 #cmd::selection { background: transparent; }
 
+/* forms typed over a panel */
+#swl { position: absolute; margin: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; font-size: 15px; line-height: 1.35; }
+#swl[hidden] { display: none; }
+#swl h1 { font: inherit; margin: 0 0 12px; }
+#swl .go { margin: 0 0 6px; }
+#swl p { margin: 8px 0; color: var(--fg); max-width: 60ch; }
+#swl .err { color: var(--fg-hi); }
+#swl .err:empty { display: none; }
+#swl label { display: flex; align-items: baseline; margin: 0 0 7px; max-width: 70ch; }
+#swl label span { flex: 0 0 11ch; color: var(--fg-mid); }
+#swl input, #swl select, #swl textarea {
+  flex: 1 1 auto; min-width: 0; margin: 0; padding: 3px 5px; font: inherit; font-size: 16px; color: var(--fg-hi);
+  background: rgba(20, 10, 0, 0.3); border: 1px solid var(--line); border-radius: 0; outline: none; appearance: none; -webkit-appearance: none; color-scheme: dark;
+}
+#swl textarea { resize: vertical; }
+#swl :is(input, select, textarea):focus { border-color: var(--fg-hi); }
+#swl option { background: var(--bg-ink); }
+#swl .tall { flex-direction: column; align-items: stretch; }
+#swl .tall span { flex: none; }
+#swl button { font: inherit; color: var(--fg); background: none; border: 0; padding: 6px 0; margin: 0 1ch 0 0; cursor: pointer; }
+#swl button:hover, #swl button:focus-visible { color: var(--fg-hi); }
+
 #map { position: absolute; background: rgba(20, 10, 0, 0.25); }
 #map[hidden] { display: none; }
 .leaflet-container { background: transparent; font: inherit; outline: none; }
