@@ -2,10 +2,10 @@
 // the air now. The schedule is EiBi's (data/shortwave.json, built by tools/mkschedule.py) and
 // is kept for offline use. A match is only ever probable: the station's own ID settles it.
 
-import { parseFreq } from './swl.js?v=202612261429';
-import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261429';
-import { fmtTime, sunAltitude } from './util.js?v=202612261429';
-import { load, save } from './store.js?v=202612261429';
+import { parseFreq } from './swl.js?v=202612261431';
+import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612261431';
+import { fmtTime, sunAltitude } from './util.js?v=202612261431';
+import { load, save } from './store.js?v=202612261431';
 
 let S = null, failed = '', loading = null, hooks = { redraw() {}, log() {}, top() {}, go() {} };
 let view = 'freq';                       // 'freq', 'now' or 'find'
@@ -184,9 +184,17 @@ export function receivers(here = HERE) {
   return [...(opt.rx || []).map(([name, url]) => ({ name, url, mine: true })),
     ...RECEIVERS.filter(r => !gone.includes(r[1])).map(([name, url, lat, lon]) => ({ name, url, km: distance([lat, lon], here) })).sort((a, b) => a.km - b.km)];
 }
-export function link(url, f, mode) {
+// KiwiSDRs usually ask for a name or callsign; u= answers it. Others on the receiver see it.
+export function link(url, f, mode, who = opt.who || '') {
   const base = url.replace(/\/+$/, ''), m = mode.toLowerCase();
-  return /websdr/i.test(url) || /:890\d$/.test(base) ? `${base}/?tune=${f}${m}` : `${base}/?f=${f}${m}z8`;
+  return /websdr/i.test(url) || /:890\d$/.test(base) ? `${base}/?tune=${f}${m}` : `${base}/?f=${f}${m}z8${who ? `&u=${encodeURIComponent(who)}` : ''}`;
+}
+function nameCommand(a) {
+  const who = ascii(a).replace(/[^\w .\/-]/g, '').trim().slice(0, 16).trim();
+  if (/^off$/i.test(a)) { delete opt.who; hooks.log('No name sent to receivers'); }
+  else if (who.length > 1) { opt.who = who; hooks.log(`Receivers will be told: ${who}`); }
+  else return hooks.log(opt.who ? `Receivers are told: ${opt.who}. TUNE NAME OFF to stop` : 'TUNE NAME <name or callsign>');
+  keep();
 }
 // TUNE RX, TUNE RX ADD <address> [name], TUNE RX REMOVE <n>, TUNE RX RESET
 function rxCommand(a) {
@@ -213,6 +221,7 @@ function rxCommand(a) {
 // ------------------------------------------------------------------ commands and taps
 export function command(arg) {
   const a = arg.trim();
+  if (/^name\b/i.test(a)) { nameCommand(a.slice(4).trim()); return hooks.redraw(); }
   if (!/^rx\b/i.test(a)) ear = null;
   if (/^now$/i.test(a)) view = 'now';
   else if (/^rx\b/i.test(a)) rxCommand(a.slice(2).trim());
@@ -278,6 +287,7 @@ function listenLines(here, w) {
     if (ear.heard) lines.push(...wrap(VERDICT[ear.heard], w, 'hi'));
     lines.push(blank());
   }
+  lines.push(...wrap(opt.who ? `Name given to receivers: ${opt.who}. Other listeners there can see it. TUNE NAME <name> changes it.` : 'Most ask for a name or callsign. Type TUNE NAME <name> once and EET fills it in. Any nickname will do; other listeners there can see it.', w, opt.who ? 'dim' : 'hi'), blank());
   lines.push(L(seg('ONLINE RECEIVERS', 'mid')));
   list.forEach((r, i) => {
     const a = `tune:rx:${i}`, n = `${i + 1}. `, far = r.km == null ? 'yours' : `${Math.round(r.km / 1.609).toLocaleString('en-US')} mi`;

@@ -75,6 +75,12 @@ test('online receivers: nearest first, links already tuned, and a list of your o
   tune.action('heard:none');
   const text = tune.panel({ loc: { lat: 30.5, lon: -97.8 } }, 40).lines.map(l => l.map(s => s.t).join('')).join(' ');
   assert.match(text, /second receiver/);
+  tune.command('name Night Owl <b>');
+  tune.action('rx:0');
+  assert.equal(opened.at(-1), 'http://sdr.example.net:8073/?f=15160amz8&u=Night%20Owl%20b');
+  assert.doesNotMatch(tune.link('http://websdr.ewi.utwente.nl:8901', 5000, 'AM'), /Owl/, 'WebSDRs do not ask');
+  tune.command('name off');
+  assert.doesNotMatch(tune.link('http://a.b', 5000, 'AM'), /u=/);
   tune.command('rx remove 1');
   assert.match(tune.receivers(HERE)[0].name, /^Austin/);
   tune.command('rx reset');

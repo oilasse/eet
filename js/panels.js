@@ -1,25 +1,25 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine, wallClock } from './util.js?v=202612261429';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612261429';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612261429';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612261429';
-import { settings, CLOCK_LINES } from './store.js?v=202612261429';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612261429';
-import { localSky } from './clockscene.js?v=202612261429';
-import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612261429';
-import { nextRain, nextRainText } from './nextrain.js?v=202612261429';
-import * as score from './nowscore.js?v=202612261429';
-import { holidayAt, nextHoliday } from './holidays.js?v=202612261429';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612261429';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612261429';
-import * as push from './push.js?v=202612261429';
-import * as tk from './timekeep.js?v=202612261429';
-import * as wk from './work.js?v=202612261429';
-import * as nt from './notes.js?v=202612261429';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612261429';
-export { modelsPanel } from './models.js?v=202612261429';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine, wallClock } from './util.js?v=202612261431';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612261431';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612261431';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612261431';
+import { settings, CLOCK_LINES } from './store.js?v=202612261431';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612261431';
+import { localSky } from './clockscene.js?v=202612261431';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612261431';
+import { nextRain, nextRainText } from './nextrain.js?v=202612261431';
+import * as score from './nowscore.js?v=202612261431';
+import { holidayAt, nextHoliday } from './holidays.js?v=202612261431';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612261431';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612261431';
+import * as push from './push.js?v=202612261431';
+import * as tk from './timekeep.js?v=202612261431';
+import * as wk from './work.js?v=202612261431';
+import * as nt from './notes.js?v=202612261431';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612261431';
+export { modelsPanel } from './models.js?v=202612261431';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -1334,6 +1334,7 @@ export function help(state, w) {
     ['NOTES CODE, NOTES RESTORE <code>', 'Backup code, and bringing notes back'],
     ['TUNE 15155', 'What is on a shortwave frequency now'],
     ['TUNE NOW, TUNE FIND <station>', 'Shortwave on the air; a station\'s times'],
+    ['TUNE NAME <name>', 'Name or callsign online receivers ask for'],
     ['TUNE RX ADD <address> <name>', 'Your own online receiver for LISTEN; TUNE RX REMOVE n, RESET'],
     ['CLEAR DONE', 'Remove checked-off to-dos'],
     ['CALC 14*3.5, ANS', 'Calculator (+ - * / ^ % sqrt pi)'],
