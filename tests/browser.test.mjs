@@ -344,7 +344,7 @@ test('the app in a browser', { skip }, async t => {
         await cmd('time');
         const p = await text();
         assert.match(p, /Reminders, Timers/);
-        for (const [q, re] of [['new years eve', /NEW YEAR IN 0:/], ['halloween', /HAPPY HALLOWEEN/], ['pi day', /PI DAY/]]) {
+        for (const [q, re] of [['new years eve', /NEW YEAR'S EVE/], ['halloween', /HAPPY HALLOWEEN/], ['pi day', /PI DAY/]]) {
           await cmd(`holiday test ${q}`);
           assert.match(await text(), re);
           await shot(q.replace(/ /g, ''));
@@ -354,6 +354,111 @@ test('the app in a browser', { skip }, async t => {
         await cmd('holidays off');
         await cmd('clock');
         assert.doesNotMatch(await text(), /CHRISTMAS/);
+        assert.deepEqual(errors, []);
+        await ctx.close();
+      });
+    }
+    // The midnight video, with a stand-in for YouTube's player: it needs a tap, shows an ad
+    // first, takes 0.8 s to start and seek, and records what it was told.
+    const FAKE_YT = `window.YT = { Player: class {
+      constructor(el, o) { this.st = 5; this.pos = 0; this.at = 0; this.o = o; this.tapped = false; window.yt = this; const d = document.createElement('iframe'); el.replaceWith(d);
+        setTimeout(() => { window.BADVIDEO ? o.events.onError({ data: 150 }) : o.events.onReady({}); }, 300); }
+      now() { return this.st === 1 ? this.pos + (Date.now() - this.at) / 1000 : this.pos; }
+      run(ms) { this.st = 3; clearTimeout(this.t); this.t = setTimeout(() => { this.st = 1; this.at = Date.now(); }, ms); }
+      playVideo() { if (this.tapped && this.st !== 1 && this.st !== 3) this.run(800); }
+      tap() { this.tapped = true; this.run(6000); }
+      pauseVideo() { clearTimeout(this.t); this.pos = this.now(); this.st = 2; }
+      seekTo(t) { const was = this.st; this.pos = t; if (was === 1 || was === 3) this.run(800); }
+      getCurrentTime() { return this.now(); } getPlayerState() { return this.st; } destroy() {} } };
+      window.onYouTubeIframeAPIReady();`;
+    for (const [name, width, height] of [['phone', 390, 760], ['landscape', 844, 390]]) {
+      await t.test(`New Year, ${name}`, async () => {
+        const ctx = await browser.newContext({ viewport: { width, height }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+        await ctx.route(u => !u.href.startsWith(base), r => (r.request().url().includes('iframe_api')
+          ? r.fulfill({ body: FAKE_YT, contentType: 'text/javascript' })
+          : r.fulfill({ status: 503, body: '{}', headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' } })));
+        const pg = await ctx.newPage(), errors = [];
+        pg.on('pageerror', e => errors.push(e.stack || String(e)));
+        const MID = Date.UTC(2027, 0, 1, 6);
+        await pg.clock.install({ time: MID - 65 * 60e3 });
+        await ctx.addInitScript(() => { localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })); sessionStorage.setItem('eet.updTried', 'x'); });
+        await pg.goto(base);
+        await pg.clock.runFor(3000);
+        const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+        const cmd = async c => { await pg.fill('#cmd', c); await pg.press('#cmd', 'Enter'); await pg.clock.runFor(500); };
+        const shot = async n => { if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/nye-${name}-${n}.png` }); };
+        const box = () => pg.evaluate(() => { const b = document.querySelector('#yt').getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height, r: b.right, b: b.bottom }; });
+        const goTo = async left => pg.clock.runFor(MID - left * 1000 - await pg.evaluate(() => Date.now()));
+        const seen = b => b.w >= 200 && b.h >= 200 && b.x >= 0 && b.y >= 0 && b.r <= width + 1 && b.b <= height + 1;
+
+        await cmd('nye video https://youtu.be/dQw4w9WgXcQ 2:35');
+        assert.match(await text(), /2:35 lands on midnight/);
+        await cmd('clock');
+        assert.match(await text(), /ARM VIDEO FOR MIDNIGHT/);
+        await pg.locator('[data-a="cmd:NYE ARM"]').first().click();
+        for (let i = 0; i < 20 && !/TAP PLAY/.test(await text()); i++) { await pg.clock.runFor(500); await new Promise(z => setTimeout(z, 50)); }
+        assert.match(await text(), /TAP PLAY ON THE VIDEO/);
+        assert.ok(seen(await box()), `player ${JSON.stringify(await box())}`);
+        await shot('arm');
+        await pg.evaluate(() => window.yt.tap());
+        await pg.clock.runFor(8000);
+        assert.ok(!(await box()).x || (await box()).x >= 0, 'still arming: the ad has only just ended');
+        await pg.clock.runFor(4000);
+        assert.ok((await box()).x < -1000, 'armed: out of the way');
+        assert.equal(await pg.evaluate(() => window.yt.st), 2, 'and paused');
+
+        await goTo(58 * 60 + 20);
+        assert.match(await text(), /11:01:\d\d PM/, 'the real time stays in small');
+        await shot('hour');
+        await goTo(160);
+        assert.equal(await pg.evaluate(() => window.yt.st), 2, 'not before its time');
+        await goTo(100);
+        assert.ok(seen(await box()), 'the player shows while it plays');
+        await shot('playing');
+        await goTo(5.4);
+        await pg.clock.runFor(100);
+        await shot('ten');
+        assert.ok(seen(await box()), 'and during the last ten seconds');
+        await goTo(0);
+        const off = await pg.evaluate(() => window.yt.now() - 155);
+        assert.ok(Math.abs(off) < 0.35, `at midnight the video is ${off.toFixed(2)} s off`);
+        await goTo(-3);
+        assert.match(await text(), /HAPPY NEW YEAR/);
+        await shot('midnight');
+        await goTo(-60);
+        assert.match(await text(), /HAPPY NEW YEAR/);
+        assert.equal(await pg.evaluate(() => window.yt.st), 1, 'it plays on');
+
+        // leaving the clock pauses it; a rehearsal runs without arming again
+        await pg.evaluate(() => { window.yt.pauseVideo(); });
+        await pg.clock.runFor(1000);
+        assert.ok((await box()).x < -1000, 'paused by hand: put away');
+        assert.deepEqual(errors, []);
+
+        // a video that can't be embedded says so, and the countdown still runs
+        await pg.evaluate(() => localStorage.setItem('eet.clockOn', 'false'));
+        await ctx.addInitScript(() => { window.BADVIDEO = true; });
+        await pg.goto(base);
+        await pg.clock.runFor(3000);
+        await cmd('nye test');
+        for (let i = 0; i < 10 && !/FAILED/.test(await text()); i++) { await pg.clock.runFor(500); await new Promise(z => setTimeout(z, 50)); }
+        await pg.evaluate(() => localStorage.setItem('eet.clockOn', 'false'));
+        await pg.goto(base);
+        await pg.clock.runFor(3000);
+        await cmd('nye video off');
+        const choose = pg.waitForEvent('filechooser');
+        await cmd('nye file 0:01');
+        const wav = Buffer.alloc(44 + 16000 * 2);
+        wav.write('RIFF', 0); wav.writeUInt32LE(36 + 32000, 4); wav.write('WAVEfmt ', 8); wav.writeUInt32LE(16, 16); wav.writeUInt16LE(1, 20); wav.writeUInt16LE(1, 22);
+        wav.writeUInt32LE(8000, 24); wav.writeUInt32LE(16000, 28); wav.writeUInt16LE(2, 32); wav.writeUInt16LE(16, 34); wav.write('data', 36); wav.writeUInt32LE(32000, 40);
+        await (await choose).setFiles({ name: 'song.wav', mimeType: 'audio/wav', buffer: wav });
+        for (let i = 0; i < 20 && !/song.wav/.test(await text()); i++) { await pg.clock.runFor(300); await new Promise(z => setTimeout(z, 50)); }
+        assert.match(await text(), /song\.wav/i);
+        await cmd('nye test');
+        await pg.clock.runFor(1000);
+        assert.match(await text(), /NEW YEAR'S EVE/);
+        await pg.clock.runFor(32e3);
+        assert.match(await text(), /HAPPY NEW YEAR/, 'the rehearsal reaches midnight');
         assert.deepEqual(errors, []);
         await ctx.close();
       });

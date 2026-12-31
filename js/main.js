@@ -1,32 +1,33 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612261431';
-import { load, save, settings, saveSettings } from './store.js?v=202612261431';
-import * as api from './api.js?v=202612261431';
-import * as P from './panels.js?v=202612261431';
-import * as audio from './audio.js?v=202612261431';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612261431';
-import { Grid, Screen } from './grid.js?v=202612261431';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612261431';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612261431';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612261431';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612261431';
-import * as rsrc from './radarsrc.js?v=202612261431';
-import * as std from './radar.js?v=202612261431';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612261431';
-import * as score from './nowscore.js?v=202612261431';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612261431';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612261431';
-import * as ambient from './ambient.js?v=202612261431';
-import * as tk from './timekeep.js?v=202612261431';
-import * as hol from './holidays.js?v=202612261431';
-import * as wk from './work.js?v=202612261431';
-import * as nt from './notes.js?v=202612261431';
-import * as swl from './swlui.js?v=202612261431';
-import * as tune from './tune.js?v=202612261431';
-import * as tools from './tools.js?v=202612261431';
-import * as wake from './wake.js?v=202612261431';
-import { shutter } from './shutter.js?v=202612261431';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612261431';
-import * as push from './push.js?v=202612261431';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612310725';
+import { load, save, settings, saveSettings } from './store.js?v=202612310725';
+import * as api from './api.js?v=202612310725';
+import * as P from './panels.js?v=202612310725';
+import * as audio from './audio.js?v=202612310725';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612310725';
+import { Grid, Screen } from './grid.js?v=202612310725';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612310725';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612310725';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612310725';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612310725';
+import * as rsrc from './radarsrc.js?v=202612310725';
+import * as std from './radar.js?v=202612310725';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612310725';
+import * as score from './nowscore.js?v=202612310725';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612310725';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612310725';
+import * as ambient from './ambient.js?v=202612310725';
+import * as tk from './timekeep.js?v=202612310725';
+import * as hol from './holidays.js?v=202612310725';
+import * as nye from './nye.js?v=202612310725';
+import * as wk from './work.js?v=202612310725';
+import * as nt from './notes.js?v=202612310725';
+import * as swl from './swlui.js?v=202612310725';
+import * as tune from './tune.js?v=202612310725';
+import * as tools from './tools.js?v=202612310725';
+import * as wake from './wake.js?v=202612310725';
+import { shutter } from './shutter.js?v=202612310725';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612310725';
+import * as push from './push.js?v=202612310725';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -155,6 +156,73 @@ function pastTime(A) {
   if (m[6]) h = (h % 12) + (m[6] === 'PM' ? 12 : 0);
   return zonedToUtc(+m[1], +m[2], +m[3], h, m[5] ? +m[5] : 0);
 }
+// NYE VIDEO <link> 2:35 [START], NYE FILE 2:35 [START], NYE ARM, NYE TEST
+const nyeWhat = m => (m.start ? `from ${nye.fmtPos(m.at)} at midnight` : `${nye.fmtPos(m.at)} lands on midnight`);
+let nyeFileAt = null, nyeTest = false;
+nye.init({ log, changed: () => draw(), context: Object.assign(() => audio.context(), { peek: () => audio.contextState() }) });
+function nyeCommand(arg, A) {
+  const rest = String(arg || '').replace(/^\S+\s*/, ''), C = A.split(/\s+/)[0];
+  if (!A) return show('time');
+  if (C === 'VIDEO' || C === 'FILE') {
+    const k = C.toLowerCase();
+    if (/^(OFF|REMOVE|DELETE)$/i.test(rest)) {
+      if (k === 'video') nye.removeVideo(); else nye.stop();
+      settings.nye[k] = null; saveSettings(); log(`Midnight ${k} removed`);
+      return invalidate();
+    }
+    const m = (k === 'video' ? nye.parseVideo : nye.parseFile)(rest);
+    if (m.error) return log(m.error);
+    if (k === 'file') { nyeFileAt = m; audio.unlock(); $('#nyefile').value = ''; $('#nyefile').click(); return log('Choose the audio file'); }
+    nye.removeVideo();
+    settings.nye.video = m; saveSettings();
+    log(`Midnight video: ${nyeWhat(m)}. NYE TEST rehearses it.`);
+    show('time');
+    // the title, and whether YouTube allows it here, when it will say
+    fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${m.id}`)}`)
+      .then(async r => {
+        if (settings.nye.video !== m) return;
+        if (r.ok) { m.name = ascii(String((await r.json()).title || '')).slice(0, 60); saveSettings(); }
+        else if (r.status === 401 || r.status === 403) log('Its owner does not allow playing it on other sites. Pick another video.');
+        else if (r.status === 404 || r.status === 400) log('YouTube cannot find that video. Paste the link, do not type it.');
+        invalidate();
+      }).catch(() => {});
+    return invalidate();
+  }
+  if (C === 'ARM' || C === 'TEST') {
+    audio.unlock();
+    nyeTest = C === 'TEST';
+    setClock(true);
+    exitUntil = 0;
+    if (!nye.has() || nye.armed()) return nyeTest ? startNyeTest() : log(nye.has() ? 'Already armed' : 'Nothing to arm. NYE VIDEO <link> 2:35');
+    nye.arm();
+    return draw();
+  }
+  log('Usage: NYE VIDEO <link> 2:35, NYE FILE 2:35, NYE ARM, NYE TEST');
+}
+function startNyeTest() {
+  nyeTest = false;
+  nye.stop();
+  holTest = { wall: hol.previewStart('nye', wallClock(), []), at: Date.now() };
+  draw();
+}
+$('#nyefile').addEventListener('change', async e => {
+  const f = e.target.files?.[0], m = nyeFileAt;
+  if (!f || !m) return;
+  log('Reading the file...');
+  try { await nye.setFile(f, m); log(`Midnight audio: ${settings.nye.file.name}, ${nyeWhat(m)}`); } catch (err) { log(`Midnight audio: ${err.message}`); }
+  invalidate();
+});
+setInterval(() => {
+  if (!nye.has()) return;
+  if (!clockOn) { nyeTest = false; return nye.stop(); }
+  const ny = newYear();
+  nye.tick(ny ? ny.midnight : null, takeoverAlerts.length > 0 || !!(alarm && !alarm.snoozeUntil));
+  if (nyeTest && nye.armed()) startNyeTest();
+  if (nye.videoState() === 'error') nyeTest = false;
+}, 200);
+// smoother than the usual redraw for the last seconds
+setInterval(() => { if (clockOn && !takeoverAlerts.length) { const ny = newYear(); if (ny && ny.left < 12e3 && ny.left > -13e3) draw(); } }, 100);
+
 // HOLIDAYS ON|OFF, HOLIDAY ADD 3/14 Pi Day, HOLIDAY REMOVE n, HOLIDAY TEST HALLOWEEN
 function holidayCommand(arg, A) {
   const hs = settings.holidays, rest = String(arg || '').replace(/^\S+\s*/, '');
@@ -311,7 +379,7 @@ let drawQueued = false;
 function draw() {
   if (drawQueued || !layout) return;
   drawQueued = true;
-  requestAnimationFrame(() => { drawQueued = false; compose(); });
+  requestAnimationFrame(() => { drawQueued = false; compose(); placeVideo(); });
 }
 
 let panelCache = { key: null, out: null };
@@ -842,6 +910,13 @@ function queueLog(text, key) {
 }
 // Today's holiday for the clock. HOLIDAY TEST pretends it is another day for a minute and a half.
 let holTest = null;                                      // {wall, at}
+// {left} ms to midnight on New Year's Eve (negative after), real or rehearsed; null otherwise.
+function newYear(now = Date.now()) {
+  const test = holTest && now - holTest.at < 90e3;
+  if (!test && !settings.holidays.on) return null;
+  const left = hol.newYearIn(test ? holTest.wall + now - holTest.at : wallClock(now) + (now % 1000));
+  return left == null ? null : { left, midnight: now + left, year: new Date((test ? holTest.wall : wallClock(now)) + 864e5).getUTCFullYear() };
+}
 function holiday() {
   const own = settings.holidays.own;
   if (holTest && Date.now() - holTest.at < 90e3) {
@@ -1018,13 +1093,49 @@ function clockLineEdit(arg) {
   invalidate();
 }
 
+let ytRect = null;                      // where the midnight video goes, in cells; null: off screen
+function placeVideo() {
+  const el = $('#yt'), show = clockOn && ytRect && !takeoverAlerts.length && !(alarm && !alarm.snoozeUntil);
+  if (!show) { if (el.style.left !== '-9999px') el.style.left = '-9999px'; return; }
+  // YouTube's player needs at least 200 x 200
+  const { r, c, w, h } = ytRect, pw = Math.max(200, w * cw), ph = Math.max(200, h * screen.lh);
+  const set = { left: `${Math.min(c * cw, Math.max(0, cols * cw - pw))}px`, top: `${Math.min(r * screen.lh, Math.max(0, rows * screen.lh - ph))}px`, width: `${pw}px`, height: `${ph}px` };
+  for (const k of Object.keys(set)) if (el.style[k] !== set[k]) el.style[k] = set[k];
+}
+function drawNyMsg(G, m) {
+  G.put(rows - 2, Math.max(0, Math.floor((cols - m.t.length) / 2)), m.t, m.a ? 'inv' : 'hi', m.a || '');
+}
+// The last ten seconds, then the year with fireworks, over the whole screen
+function drawMidnight(G, ny, msg) {
+  const video = nye.videoVisible(), side = video && cols > rows * 2.6;
+  const vh = Math.ceil(200 / screen.lh) + 2, vw = Math.max(Math.ceil(200 / cw) + 2, Math.floor(cols * 0.4));
+  const W = side ? cols - vw - 1 : cols, H = (video && !side ? rows - Math.max(vh, Math.floor(rows * 0.4)) - 1 : rows) - 2;
+  if (video) {
+    const b = side ? { r: 1, c: W, w: vw, h: rows - 3 } : { r: H + 1, c: 2, w: cols - 4, h: rows - H - 3 };
+    G.titledBox(b.r, b.c, b.h, b.w, 'VIDEO');
+    ytRect = { r: b.r + 1, c: b.c + 1, w: b.w - 2, h: b.h - 2 };
+  }
+  const over = ny.left <= 0, text = String(over ? ny.year : Math.ceil(ny.left / 1000));
+  if (over) hol.fireworks((r, c, s, k) => { if (r >= 0 && r < H && c >= 0 && c + s.length <= W) G.put(r, c, s, k); }, W, H, Date.now() / 1000);
+  let sc = 1;
+  while (bigText(text)[0].length * (sc + 1) <= W - 4 && 5 * (sc + 1) <= H - (over ? 4 : 2)) sc++;
+  const big = bigTextScaled(text, sc), r0 = Math.max(0, Math.floor((H - big.length - (over ? 2 : 0)) / 2)), c0 = Math.floor((W - big[0].length) / 2);
+  big.forEach((row, i) => [...row].forEach((ch, j) => { if (ch !== ' ') G.put(r0 + i, c0 + j, ch, 'hi'); }));
+  if (over) G.put(r0 + big.length + 1, Math.floor((W - 14) / 2), 'HAPPY NEW YEAR', 'hi');
+  if (msg) drawNyMsg(G, msg);
+}
 function drawClock(G) {
   const night = isNight();
   document.body.classList.add('clock');
   document.body.classList.toggle('night', night);
   const cp = clockParts();
   const fest = holiday();
-  const time = `${cp.h}:${cp.m}`;
+  const ny = newYear(), nyMsg = nye.message(ny?.midnight ?? null);
+  ytRect = null;
+  if (ny && ny.left <= 10e3 && ny.left > -12e3) return drawMidnight(G, ny, nyMsg);
+  const counting = !!ny && ny.left > 0 && ny.left <= 3600e3;
+  const secs = counting ? Math.ceil(ny.left / 1000) : 0;
+  const time = counting ? `${String(Math.floor(secs / 60)).padStart(2, '0')}:${String(secs % 60).padStart(2, '0')}` : `${cp.h}:${cp.m}`;
   const m = Number(cp.m);
   // conditions panel lines
   const info = [];
@@ -1039,14 +1150,14 @@ function drawClock(G) {
   if (cline) info.push([seg(cline, 'hi')]);
   if (state.ltg?.nearest) info.push([seg(ltgText(state.ltg), 'hi')]);
   for (const x of settings.clockLines) if (x.on) for (const ln of CLOCK_LINE[x.id]?.(x) || []) if (ln) info.push([seg(ln.t, ln.c || 'mid')]);
-  const tick_ = tickerText() || (tickerExtras().length ? ' ' : '');
+  const tick_ = nyMsg ? ' ' : tickerText() || (tickerExtras().length ? ' ' : '');
   const bottom = tick_ ? 3 : 1;
   const usable = rows - bottom - 1;                        // rows 1..usable
   const wide = cols >= 90 || (cols >= 70 && cols > rows * 2.6);
   // burn-in drift: one cell or row every few minutes
   const dy = (Math.floor(m / 4) % 2), dx = cols > 60 ? (Math.floor(m / 6) % 2) : 0;
 
-  const side = Math.max(cp.s.length + 1, cp.ampm.length) + 2;
+  const side = counting ? 0 : Math.max(cp.s.length + 1, cp.ampm.length) + 2;
   const timeBox = (bw, maxH) => {
     let scale = 1;
     for (const sc of [3, 2]) if (bigText(time)[0].length * sc + side <= bw - 4 && 5 * sc + 2 <= maxH) { scale = sc; break; }
@@ -1058,11 +1169,13 @@ function drawClock(G) {
     const tw = big[0].length + side;
     const tl = c0 + Math.floor((bw - tw) / 2);
     big.forEach((row, i) => G.put(r0 + 1 + i, tl, row, 'hi'));
-    G.put(r0 + 1, tl + big[0].length + 2, `:${cp.s}`, 'mid');
-    G.put(r0 + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
+    if (!counting) {
+      G.put(r0 + 1, tl + big[0].length + 2, `:${cp.s}`, 'mid');
+      G.put(r0 + big.length, tl + big[0].length + 2, cp.ampm, 'mid');
+    }
     return big.length + 2;
   };
-  const condLines = bw => [[seg(dateLine().toUpperCase(), 'mid')], ...(fest ? wrap(ascii(fest.greet), bw - 4, 'hi') : []), ...(alarmLabel() ? [[seg(alarmLabel(), 'mid')]] : []), ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
+  const condLines = bw => [[seg(`${dateLine().toUpperCase()}${counting ? `  ${cp.h}:${cp.m}:${cp.s} ${cp.ampm}` : ''}`, 'mid')], ...(fest ? wrap(ascii(counting ? 'NEW YEAR\'S EVE' : fest.greet), bw - 4, 'hi') : []), ...(alarmLabel() ? [[seg(alarmLabel(), 'mid')]] : []), ...info.flatMap(ln => wrap(ln.map(x => x.t).join(''), bw - 4, ln[0].c))];
   const drawCond = (r0, c0, bw, lines, maxH) => {
     const shown = lines.slice(0, Math.max(1, maxH - 2));
     G.box(r0, c0, shown.length + 2, bw);
@@ -1083,6 +1196,7 @@ function drawClock(G) {
     skyScene(skyOpts(bw - 2, bh - 2)).forEach((ln, i) => G.line(r0 + 1 + i, c0 + 1, ln, bw - 2));
   };
   const drawRadarBox = (r0, c0, bw, bh) => {
+    if (nye.videoVisible()) { G.titledBox(r0, c0, bh, bw, 'VIDEO'); ytRect = { r: r0 + 1, c: c0 + 1, w: bw - 2, h: bh - 2 }; return; }
     const what = drawMiniRadar(G, r0 + 1, c0 + 1, bh - 2, bw - 2, night);
     G.titledBox(r0, c0, bh, bw, what === 'quiet' ? 'RADAR  no rain nearby' : what ? `RADAR ${what}` : 'RADAR');
   };
@@ -1129,16 +1243,18 @@ function drawClock(G) {
     // the lines may take what they need while a small sky and radar still fit under them
     r += drawCond(r, left, bw, cl, Math.max(12, usable - r + 1 - 13));
     const rest = usable - r + 1;
-    const skyH = fest && rest >= 18 ? 10 : rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;   // taller for holiday scenes
-    const logN = rest - skyH >= 10 ? 3 : 0;
+    const vid = Math.ceil(200 / screen.lh) + 2;              // rows the video needs
+    const skyH = nye.videoVisible() ? (rest - vid >= 6 ? Math.min(10, rest - vid) : 0) : fest && rest >= 18 ? 10 : rest >= 8 ? Math.min(9, Math.max(6, Math.floor(rest * 0.32))) : 0;   // taller for holiday scenes
+    const logN = rest - skyH >= (nye.videoVisible() ? vid + 3 : 10) ? 3 : 0;
     const radH = rest - skyH - logN;
     if (skyH) { drawSky(r, left, bw, skyH); r += skyH; }
     if (radH >= 6) { drawRadarBox(r, left, bw, radH); r += radH; }
     if (logN) drawLog(r, left + 1, bw - 2, logN);
   }
 
+  if (nyMsg) drawNyMsg(G, nyMsg);
   // brief ticker along the bottom; slower at night
-  if (tick_) {
+  else if (tick_) {
     const tw2 = cols - 4;
     const text = [tick_, ...tickerExtras()].map(t => `${t}     ***     `).join('');
     const step = night ? 600 : 220;
@@ -1178,6 +1294,8 @@ const PAL = {
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const mixHex = (a, b, t) => '#' + hex(a).map((v, i) => Math.round(v + (hex(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
 function dimLevel() {
+  const ny = newYear();
+  if (ny && ny.left < 5 * 60e3 && ny.left > -15 * 60e3) return { t1: 0, t2: 0 };      // bright around midnight
   if (takeoverAlerts.length || (alarm && !alarm.snoozeUntil)) return { t1: 0, t2: 0 };
   // no location yet: guess from the device's time zone
   const alt = state.loc ? sunAltitude(state.loc.lat, state.loc.lon) : sunAltitude(35, -new Date().getTimezoneOffset() / 4);
@@ -1715,7 +1833,7 @@ function sleepNow() {
   draw();
 }
 function ambientTick() {
-  const want = clockOn && settings.ambient.on && isNight() && !alarm && !takeoverAlerts.length && Date.now() > ambientHold;
+  const want = clockOn && settings.ambient.on && isNight() && !alarm && !takeoverAlerts.length && Date.now() > ambientHold && !nye.sounding();
   if (want) {
     ambient.update(ambientCond());
     ambient.setMode(settings.ambient.mode);
@@ -2788,6 +2906,7 @@ function exec(raw) {
   if (C === 'HOURS') { try { const r = tools.between(arg); calcOut(null, `${r.text}`, +(r.min / 60).toFixed(4)); } catch (e) { log(e.message); } return; }
   if (C === 'TIP') { try { const r = tools.tip(arg); calcOut(null, r.text, r.value); } catch (e) { log(e.message); } return; }
   if (C === 'HOLIDAY' || C === 'HOLIDAYS') return holidayCommand(arg, A);
+  if (C === 'NYE') return nyeCommand(arg, A);
   if (C === 'COUNTDOWN' || C === 'COUNTDOWNS') {
     if (!arg) return show('time');
     const rm = /^(REMOVE|DEL|DELETE)\s+(\d+)$/.exec(A);
@@ -2978,6 +3097,7 @@ async function checkUpdate(force) {
   } catch { /* offline */ }
   if (!latest) { if (force) log('Could not reach the server to check for updates.'); return; }
   if (latest === APP_VERSION && !force) return;
+  if (!force && nye.armed() && (newYear() || clockOn)) return;                      // a reload would disarm the video
   if (latest === APP_VERSION) log(`Up to date (${APP_VERSION}). Reloading anyway.`);
   if (!force && swl.isOpen()) return;       // the next check gets it
   // one automatic try per version so a stale CDN can't loop us

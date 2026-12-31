@@ -138,6 +138,10 @@ body.clock.dimfx #fx-vignette { display: none; }
 #swl button { font: inherit; color: var(--fg); background: none; border: 0; padding: 6px 0; margin: 0 1ch 0 0; cursor: pointer; }
 #swl button:hover, #swl button:focus-visible { color: var(--fg-hi); }
 
+/* the midnight video: moved off screen, not hidden, while it waits, so the player stays loaded */
+#yt { position: absolute; left: -9999px; top: 0; width: 320px; height: 200px; background: #000; z-index: 5; }
+#yt iframe { display: block; width: 100%; height: 100%; border: 0; }
+
 #map { position: absolute; background: rgba(20, 10, 0, 0.25); }
 #map[hidden] { display: none; }
 .leaflet-container { background: transparent; font: inherit; outline: none; }

@@ -8,8 +8,8 @@
 //   gone:    {id: when deleted}          draft: a form left open when the log locked
 // u is when an entry last changed; merging two copies keeps the newest of each entry.
 
-import * as push from './push.js?v=202612261431';
-import { load, save } from './store.js?v=202612261431';
+import * as push from './push.js?v=202612310725';
+import { load, save } from './store.js?v=202612310725';
 
 export const MODES = ['AM', 'USB', 'LSB', 'CW', 'DIGITAL'];
 export const MIN_PASSWORD = 8;

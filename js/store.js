@@ -46,6 +46,7 @@ settings.news = Object.assign({ feeds: FEED_PRESETS.map(f => ({ ...f })), ticker
 if (settings.timerWarn == null) settings.timerWarn = 15;
 if (!Array.isArray(settings.countdowns)) settings.countdowns = [];
 settings.holidays = Object.assign({ on: true, own: [] }, settings.holidays || {});
+settings.nye = Object.assign({ video: null, file: null }, settings.nye || {});
 settings.chime = Object.assign({ on: false }, settings.chime || {});
 // Lines under the conditions on the clock, in order. 'run' (work): only during a shift.
 export const CLOCK_LINES = [

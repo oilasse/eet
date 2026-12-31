@@ -43,6 +43,14 @@ export function holidayAt(wall, custom = []) {
   return res;
 }
 
+// Milliseconds until the new year: on New Year's Eve, and negative for three hours after. Else null.
+export function newYearIn(wall) {
+  const t = new Date(wall), y = t.getUTCFullYear(), m = t.getUTCMonth(), d = t.getUTCDate();
+  if (m === 11 && d === 31) return Date.UTC(y + 1, 0, 1) - wall;
+  if (m === 0 && d === 1 && t.getUTCHours() < 3) return Date.UTC(y, 0, 1) - wall;
+  return null;
+}
+
 // The next one after today: {name, days}
 export function nextHoliday(wall, custom = []) {
   const day = Math.floor(wall / DAY) * DAY, y = new Date(wall).getUTCFullYear();
@@ -113,7 +121,7 @@ function faller(put, w, skyH, t, n, chars, v, cls) {
   }
 }
 
-function fireworks(put, w, skyH, t) {
+export function fireworks(put, w, skyH, t) {
   const n = w >= 30 ? 3 : 2, len = 4.5;
   for (let s = 0; s < n; s++) {
     const tt = t + s * (len / n), k = Math.floor(tt / len) * 7 + s, f = (tt % len) / len;
