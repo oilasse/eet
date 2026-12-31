@@ -1,33 +1,33 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612310725';
-import { load, save, settings, saveSettings } from './store.js?v=202612310725';
-import * as api from './api.js?v=202612310725';
-import * as P from './panels.js?v=202612310725';
-import * as audio from './audio.js?v=202612310725';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612310725';
-import { Grid, Screen } from './grid.js?v=202612310725';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612310725';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612310725';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612310725';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612310725';
-import * as rsrc from './radarsrc.js?v=202612310725';
-import * as std from './radar.js?v=202612310725';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612310725';
-import * as score from './nowscore.js?v=202612310725';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612310725';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612310725';
-import * as ambient from './ambient.js?v=202612310725';
-import * as tk from './timekeep.js?v=202612310725';
-import * as hol from './holidays.js?v=202612310725';
-import * as nye from './nye.js?v=202612310725';
-import * as wk from './work.js?v=202612310725';
-import * as nt from './notes.js?v=202612310725';
-import * as swl from './swlui.js?v=202612310725';
-import * as tune from './tune.js?v=202612310725';
-import * as tools from './tools.js?v=202612310725';
-import * as wake from './wake.js?v=202612310725';
-import { shutter } from './shutter.js?v=202612310725';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612310725';
-import * as push from './push.js?v=202612310725';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612311310';
+import { load, save, settings, saveSettings } from './store.js?v=202612311310';
+import * as api from './api.js?v=202612311310';
+import * as P from './panels.js?v=202612311310';
+import * as audio from './audio.js?v=202612311310';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612311310';
+import { Grid, Screen } from './grid.js?v=202612311310';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612311310';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612311310';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612311310';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612311310';
+import * as rsrc from './radarsrc.js?v=202612311310';
+import * as std from './radar.js?v=202612311310';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612311310';
+import * as score from './nowscore.js?v=202612311310';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612311310';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612311310';
+import * as ambient from './ambient.js?v=202612311310';
+import * as tk from './timekeep.js?v=202612311310';
+import * as hol from './holidays.js?v=202612311310';
+import * as nye from './nye.js?v=202612311310';
+import * as wk from './work.js?v=202612311310';
+import * as nt from './notes.js?v=202612311310';
+import * as swl from './swlui.js?v=202612311310';
+import * as tune from './tune.js?v=202612311310';
+import * as tools from './tools.js?v=202612311310';
+import * as wake from './wake.js?v=202612311310';
+import { shutter } from './shutter.js?v=202612311310';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612311310';
+import * as push from './push.js?v=202612311310';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -162,21 +162,36 @@ let nyeFileAt = null, nyeTest = false;
 nye.init({ log, changed: () => draw(), context: Object.assign(() => audio.context(), { peek: () => audio.contextState() }) });
 function nyeCommand(arg, A) {
   const rest = String(arg || '').replace(/^\S+\s*/, ''), C = A.split(/\s+/)[0];
-  if (!A) return show('time');
+  if (!A) return showNye();
+  if (C === 'TIME') {
+    // move the moment without fetching the video again
+    const k = settings.nye.video ? 'video' : 'file', cur = settings.nye[k], m = nye.parseFile(rest);
+    if (!cur) return log('Nothing set yet. NYE VIDEO <link> 2:35');
+    if (m.error) return log('Usage: NYE TIME 2:35.5');
+    if (cur.dur && m.at >= cur.dur) return log(`It is only ${nye.fmtPos(Math.floor(cur.dur))} long`);
+    Object.assign(cur, { at: m.at, start: m.start }); saveSettings(); nye.repark();
+    log(`Midnight ${k}: ${nyeWhat(cur)}`);
+    return invalidate();
+  }
   if (C === 'VIDEO' || C === 'FILE') {
     const k = C.toLowerCase();
     if (/^(OFF|REMOVE|DELETE)$/i.test(rest)) {
-      if (k === 'video') nye.removeVideo(); else nye.stop();
+      if (k === 'video') { nye.removeVideo(); nye.forgetClip(); } else nye.stop();
+      state.nyeNote = ''; nyeGet++;
       settings.nye[k] = null; saveSettings(); log(`Midnight ${k} removed`);
       return invalidate();
     }
     const m = (k === 'video' ? nye.parseVideo : nye.parseFile)(rest);
     if (m.error) return log(m.error);
-    if (k === 'file') { nyeFileAt = m; audio.unlock(); $('#nyefile').value = ''; $('#nyefile').click(); return log('Choose the audio file'); }
+    if (k === 'file') { nyeFileAt = m; audio.unlock(); $('#nyefile').value = ''; $('#nyefile').click(); showNye(); return nyeSay('Choose a video or audio file.'); }
+    if (m.post) return savePost(m);
     nye.removeVideo();
+    nye.forgetClip();
+    nyeGet++;
+    state.nyeNote = '';
     settings.nye.video = m; saveSettings();
     log(`Midnight video: ${nyeWhat(m)}. NYE TEST rehearses it.`);
-    show('time');
+    showNye();
     // the title, and whether YouTube allows it here, when it will say
     fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${m.id}`)}`)
       .then(async r => {
@@ -197,7 +212,23 @@ function nyeCommand(arg, A) {
     nye.arm();
     return draw();
   }
-  log('Usage: NYE VIDEO <link> 2:35, NYE FILE 2:35, NYE ARM, NYE TEST');
+  log('Usage: NYE VIDEO <link> 2:35, NYE FILE 2:35, NYE TIME 2:35, NYE ARM, NYE TEST');
+}
+// Save the video of a post on X. A newer command makes an older download irrelevant.
+let nyeGet = 0;
+// Also written out in full in the TIME panel: the log cuts long lines on a phone
+function nyeSay(msg, short = msg) { state.nyeNote = msg; log(short); invalidate(); }
+async function savePost(m) {
+  const me = ++nyeGet;
+  let said = 0;
+  showNye();
+  nyeSay('Getting the video from X...');
+  try {
+    await nye.fetchPost(m, p => { if (me === nyeGet && p >= said + 0.25 && p < 1) { said = Math.floor(p * 4) / 4; nyeSay(`Saving the video, ${said * 100}%`); } });
+    const v = settings.nye.video;
+    nyeSay(`Video saved on this device.${v.silent ? ' It has no sound.' : ''} Tap REHEARSE to try it.`, 'Video saved on this device');
+  } catch (e) { if (me === nyeGet) nyeSay(`Video not added: ${e.message}. Save it yourself from d.fixupx.com/i/status/${m.post}, then use NYE FILE ${nye.fmtPos(m.at)}.`, `Video not added: ${e.message}`); }
+  invalidate();
 }
 function startNyeTest() {
   nyeTest = false;
@@ -209,7 +240,12 @@ $('#nyefile').addEventListener('change', async e => {
   const f = e.target.files?.[0], m = nyeFileAt;
   if (!f || !m) return;
   log('Reading the file...');
-  try { await nye.setFile(f, m); log(`Midnight audio: ${settings.nye.file.name}, ${nyeWhat(m)}`); } catch (err) { log(`Midnight audio: ${err.message}`); }
+  if (/^video\//.test(f.type) || /\.(mp4|mov|m4v)$/i.test(f.name)) {
+    nyeGet++;
+    try { await nye.saveClip(f, m, f.name); nyeSay('Video saved on this device. Tap REHEARSE to try it.', 'Video saved on this device'); } catch (err) { nyeSay(`Video not added: ${err.message}.`); }
+    return invalidate();
+  }
+  try { await nye.setFile(f, m); nyeSay('Audio saved on this device. Tap REHEARSE to try it.', 'Audio saved on this device'); } catch (err) { nyeSay(`Audio not added: ${err.message}.`); }
   invalidate();
 });
 setInterval(() => {
@@ -251,6 +287,11 @@ function holidayCommand(arg, A) {
     return setClock(true);
   }
   log('Usage: HOLIDAYS ON|OFF, HOLIDAY ADD 3/14 Pi Day, HOLIDAY TEST HALLOWEEN');
+}
+function showNye() {
+  show('time');
+  state.scroll.time = panelOut(layout.body.w).anchors.nye || 0;
+  draw();
 }
 function showScore() {
   show('sys');
@@ -1433,6 +1474,7 @@ function chimeTick() {
   if (cp.m !== '00') { lastChime = ''; return; }
   if (lastChime === key) return;
   lastChime = key;
+  if (nye.sounding()) return;                              // not over the midnight music
   const c = audio.context();
   if (!ambient.isRunning()) { try { if (navigator.audioSession) navigator.audioSession.type = 'ambient'; } catch { /* iOS 17+ */ } }
   wake.chime(c);

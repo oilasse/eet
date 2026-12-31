@@ -7,8 +7,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { extname, normalize } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { extname, join, normalize } from 'node:path';
 import { ROOT, png } from './helpers.mjs';
 
 const chrome = [process.env.CHROME, '/usr/bin/google-chrome', '/usr/bin/chromium'].find(p => p && existsSync(p));
@@ -392,7 +392,7 @@ test('the app in a browser', { skip }, async t => {
         const seen = b => b.w >= 200 && b.h >= 200 && b.x >= 0 && b.y >= 0 && b.r <= width + 1 && b.b <= height + 1;
 
         await cmd('nye video https://youtu.be/dQw4w9WgXcQ 2:35');
-        assert.match(await text(), /2:35 lands on midnight/);
+        assert.match(await text(), /2:35 lands on\s+midnight/);
         await cmd('clock');
         assert.match(await text(), /ARM VIDEO FOR MIDNIGHT/);
         await pg.locator('[data-a="cmd:NYE ARM"]').first().click();
@@ -463,5 +463,72 @@ test('the app in a browser', { skip }, async t => {
         await ctx.close();
       });
     }
+    // A video from a post on X: looked up, saved, armed with one tap and played in real time.
+    await t.test('New Year, video from X', async () => {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 760 }, timezoneId: 'America/Chicago', serviceWorkers: 'block' });
+      const clip = readFileSync(join(ROOT, 'tests/fixtures/clip.webm')), asked = [];
+      let refuse = false;
+      await ctx.route(u => !u.href.startsWith(base), r => {
+        const q = r.request(), u = q.url(), cors = { 'Access-Control-Allow-Origin': '*' };
+        if (u.startsWith('https://api.fxtwitter.com/2/status/1548602399862013953')) return r.fulfill({ body: JSON.stringify({ code: 200, status: { text: 'Shooting Hoops', author: { screen_name: 'racer' }, media: { videos: [{ type: 'video', duration: 14, url: 'https://video.twimg.com/a/vid/720x1280/a.mp4?tag=14', formats: [{ container: 'mp4', codec: 'h264', bitrate: 2e6, url: 'https://video.twimg.com/a/vid/720x1280/a.mp4?tag=14' }] }] } } }), headers: { 'Content-Type': 'application/json', ...cors } });
+        if (u.includes('video.twimg.com')) {
+          asked.push(u);
+          // like X's server: no tag, no referer from another site
+          const no = refuse || u.includes('tag=') || q.headers().referer;
+          return r.fulfill({ status: no ? 403 : 200, body: no ? 'no' : clip, headers: { 'Content-Type': 'video/mp4', ...cors } });
+        }
+        return r.fulfill({ status: 503, body: '{}', headers: { 'Content-Type': 'application/json', ...cors } });
+      });
+      const pg = await ctx.newPage(), errors = [];
+      pg.on('pageerror', e => errors.push(e.stack || String(e)));
+      const MID = Date.UTC(2027, 0, 1, 6);
+      await pg.clock.install({ time: MID - 60e3 });
+      await ctx.addInitScript(() => { localStorage.setItem('eet.loc', JSON.stringify({ name: 'Cedar Park, Texas', lat: 30.5052, lon: -97.8203 })); sessionStorage.setItem('eet.updTried', 'x'); });
+      await pg.goto(base);
+      const text = () => pg.evaluate(() => document.querySelector('#screen').innerText);
+      const cmd = async c => { await pg.fill('#cmd', c); await pg.press('#cmd', 'Enter'); };
+      const until = async (re, ms = 12e3) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { if (re.test(await text())) return; await new Promise(z => setTimeout(z, 100)); } assert.match(await text(), re); };
+      const video = () => pg.evaluate(() => { const v = document.querySelector('#yt video'), b = document.querySelector('#yt').getBoundingClientRect(); return v && { t: v.currentTime, paused: v.paused, x: b.x, left: Date.UTC(2027, 0, 1, 6) - Date.now(), src: v.src.slice(0, 5) }; });
+
+      await cmd('nye video https://x.com/racer/status/1548602399862013953?s=46&t=5h 0:09');
+      await until(/0:09 lands on midnight/);
+      assert.match(await text(), /@racer: Shooting Hoops/);
+      assert.deepEqual(asked, ['https://video.twimg.com/a/vid/720x1280/a.mp4']);
+      refuse = true;                                          // from here on only the saved copy can work
+      await cmd('nye time 0:08.5');
+      await until(/0:08\.5 lands on midnight/);
+      await pg.reload();
+      await until(/\[/);
+      await cmd('clock');
+      await until(/ARM VIDEO FOR MIDNIGHT/);
+      await new Promise(z => setTimeout(z, 800));
+      await pg.locator('[data-a="cmd:NYE ARM"]').first().click();
+      for (let i = 0; i < 50 && !((await video())?.x < -1000 && (await video()).t < 0.2 && i > 10); i++) await new Promise(z => setTimeout(z, 100));
+      let v = await video();
+      assert.ok(v.paused && v.t < 0.2 && v.x < -1000 && v.src === 'blob:', `armed ${JSON.stringify(v)}`);
+      await pg.clock.fastForward(Math.max(0, v.left - 11e3));
+      for (let i = 0; i < 150 && (await video()).left > 3500; i++) await new Promise(z => setTimeout(z, 100));
+      v = await video();
+      assert.ok(!v.paused && v.x >= 0, `playing ${JSON.stringify(v)}`);
+      assert.ok(Math.abs(v.t - (8.5 - v.left / 1000)) < 0.35, `lined up ${JSON.stringify(v)}`);
+      if (process.env.SHOTS) await pg.screenshot({ path: `${process.env.SHOTS}/nye-x.png` });
+      await until(/HAPPY NEW YEAR/, 8000);
+      assert.deepEqual(errors, []);
+
+      // refused by X: say so, and take the file from the phone instead
+      await pg.evaluate(() => localStorage.setItem('eet.clockOn', 'false'));
+      await pg.goto(base);
+      await until(/\[/);
+      await cmd('nye video off');
+      await cmd('nye video https://x.com/racer/status/1548602399862013953 0:09');
+      await until(/X refused the\s+download/);
+      const choose = pg.waitForEvent('filechooser');
+      await cmd('nye file 0:05');
+      await (await choose).setFiles({ name: 'IMG_1234.mov', mimeType: 'video/quicktime', buffer: clip });
+      await until(/IMG_1234\.mov/i);
+      await until(/0:05 lands on midnight/);
+      assert.deepEqual(errors, []);
+      await ctx.close();
+    });
   } finally { await browser.close(); srv.close(); }
 });

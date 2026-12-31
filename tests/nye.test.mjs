@@ -34,3 +34,24 @@ test('time to the new year', () => {
   assert.equal(H.newYearIn(Date.UTC(2027, 0, 1, 3)), null);
   assert.equal(H.newYearIn(Date.UTC(2026, 11, 30, 23)), null);
 });
+
+test('links to posts on X', () => {
+  for (const l of ['https://x.com/someone/status/1548602399862013953?s=46&t=5hAbC', 'https://twitter.com/someone/status/1548602399862013953', 'https://fixupx.com/someone/status/1548602399862013953', 'https://x.com/i/status/1548602399862013953', 'https://mobile.twitter.com/i/web/status/1548602399862013953', 'https://d.fxtwitter.com/a/status/1548602399862013953.mp4']) {
+    assert.deepEqual(N.parseVideo(`${l} 0:42`), { post: '1548602399862013953', n: 1, at: 42, start: false }, l);
+  }
+  assert.equal(N.parseVideo('https://x.com/a/status/20/video/2 0:42 start').n, 2);
+  assert.ok(N.parseVideo('https://x.com/a/status/20?t=5').error, 'the t in an X link is not a time');
+  assert.ok(N.parseVideo('https://notx.com/a/status/20 0:42').error);
+});
+
+test('which file of a post', () => {
+  const f = (w, h, bitrate) => ({ container: 'mp4', bitrate, url: `https://video.twimg.com/ext_tw_video/1/pu/vid/${w}x${h}/a.mp4?tag=14` });
+  const v = { type: 'video', duration: 60, url: f(1080, 1920, 9e6).url, formats: [{ container: 'm3u8', url: 'https://video.twimg.com/x.m3u8' }, f(320, 568, 6e5), f(1080, 1920, 9e6), f(720, 1280, 2e6)] };
+  const post = { text: 'hi', author: { screen_name: 'a' }, media: { videos: [v] } };
+  assert.equal(N.pickVideo({ status: post }).url, 'https://video.twimg.com/ext_tw_video/1/pu/vid/720x1280/a.mp4', '720 lines, tag removed');
+  assert.equal(N.pickVideo({ tweet: post }).name, '@a: hi');
+  assert.equal(N.pickVideo({ status: { text: 'q', quote: post } }).duration, 60, 'the quoted post counts');
+  assert.equal(N.pickVideo({ status: { ...post, media: { videos: [{ type: 'gif', url: 'https://video.twimg.com/t/a.mp4' }] } } }).silent, true);
+  assert.equal(N.pickVideo({ status: { text: 'no video' } }), null);
+  assert.equal(N.pickVideo(null), null);
+});

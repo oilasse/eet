@@ -1,26 +1,26 @@
 // Panel renderers. Each takes (state, w) and returns {lines, anchors}, where lines are
 // arrays of segments no wider than w, and anchors maps names to line indexes for jumps.
 
-import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine, wallClock } from './util.js?v=202612310725';
-import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612310725';
-import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612310725';
-import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612310725';
-import { settings, CLOCK_LINES } from './store.js?v=202612310725';
-import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612310725';
-import { localSky } from './clockscene.js?v=202612310725';
-import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612310725';
-import { nextRain, nextRainText } from './nextrain.js?v=202612310725';
-import * as score from './nowscore.js?v=202612310725';
-import { holidayAt, nextHoliday } from './holidays.js?v=202612310725';
-import { fmtPos } from './nye.js?v=202612310725';
-import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612310725';
-import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612310725';
-import * as push from './push.js?v=202612310725';
-import * as tk from './timekeep.js?v=202612310725';
-import * as wk from './work.js?v=202612310725';
-import * as nt from './notes.js?v=202612310725';
-import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612310725';
-export { modelsPanel } from './models.js?v=202612310725';
+import { fmtTime, fmtDayTime, fmtHour, ago, dir16, dir8, localHour, dayName, dateLine, wallClock } from './util.js?v=202612311310';
+import { seg, L, blank, wrap, kv, btn, flow, table, ascii, len } from './text.js?v=202612311310';
+import { icon, ICON_W, bigText, compass } from './ascii.js?v=202612311310';
+import { fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance, fmtWindText, fmtPct, speedNum } from './units.js?v=202612311310';
+import { settings, CLOCK_LINES } from './store.js?v=202612311310';
+import { CAT_ORDER, GRID_HOURS } from './api.js?v=202612311310';
+import { localSky } from './clockscene.js?v=202612311310';
+import { outlookText, REPLAY_LEADS } from './nowcast.js?v=202612311310';
+import { nextRain, nextRainText } from './nextrain.js?v=202612311310';
+import * as score from './nowscore.js?v=202612311310';
+import { holidayAt, nextHoliday } from './holidays.js?v=202612311310';
+import { fmtPos } from './nye.js?v=202612311310';
+import { nearPasses, passText, passing, hazardText, threat, compass as compass16 } from './cells.js?v=202612311310';
+import { CAT_RANK, dayOutlook, briefLine, stormLabel } from './briefline.js?v=202612311310';
+import * as push from './push.js?v=202612311310';
+import * as tk from './timekeep.js?v=202612311310';
+import * as wk from './work.js?v=202612311310';
+import * as nt from './notes.js?v=202612311310';
+import { scoreHour, bestWindow, windWord, wear, hourAt, aqiCat, uvWord, airSummary } from './ride.js?v=202612311310';
+export { modelsPanel } from './models.js?v=202612311310';
 
 const out = (lines, anchors = {}) => ({ lines, anchors });
 const head = (code, title) => [L(code), L(title), blank()];
@@ -1233,8 +1233,10 @@ export function time(state, w) {
   hs.own.forEach((h, i) => lines.push(...flow([seg(`${h.m}/${h.d}`.padEnd(6), 'dim'), seg(h.name, 'hi'), btn('X', `cmd:HOLIDAY REMOVE ${i + 1}`)], w)));
   lines.push(...wrap('HOLIDAY ADD 3/14 Pi Day adds your own date. HOLIDAY TEST HALLOWEEN previews one.', w, 'dim'));
   lines.push(blank());
+  const nyeAt = lines.length;
   if (settings.nye.video || settings.nye.file || [11, 0].includes(new Date(wall).getUTCMonth())) {
     lines.push(L(seg('New Year\'s Eve', 'mid')));
+    if (state.nyeNote) lines.push(...wrap(ascii(state.nyeNote), w, 'hi'));
     for (const k of ['video', 'file']) {
       const m = settings.nye[k];
       if (!m) continue;
@@ -1242,7 +1244,7 @@ export function time(state, w) {
       lines.push(...flow([seg(m.start ? `Starts from ${fmtPos(m.at)} at midnight` : `${fmtPos(m.at)} lands on midnight`), btn('X', `cmd:NYE ${k.toUpperCase()} OFF`)], w));
     }
     lines.push(...flow([...(settings.nye.video || settings.nye.file ? [btn('ARM', 'cmd:NYE ARM')] : []), btn('REHEARSE', 'cmd:NYE TEST')], w));
-    lines.push(...wrap('NYE VIDEO <link> 2:35 puts that moment of a YouTube video on midnight. NYE FILE 2:35 does the same with an audio file, and takes over if the video fails. Add START to begin there at midnight instead. Arm it that evening and leave the clock open.', w, 'dim'));
+    lines.push(...wrap('NYE VIDEO <link> 2:35 puts that moment of a video on midnight. Links from YouTube or X work; X videos are saved on this device. NYE FILE 2:35 uses a video or song from your phone; a song takes over if the video fails. NYE TIME 2:36 moves the moment. Add START to begin there at midnight instead. Arm it that evening and leave the clock open.', w, 'dim'));
     lines.push(blank());
   }
   lines.push(L(seg('World clocks', 'mid')));
@@ -1255,7 +1257,7 @@ export function time(state, w) {
   lines.push(...wrap(ps === 'ok'
     ? 'Reminders and timers are sent as notifications from the push server, so they arrive with EET closed. Timers also ring with the alarm tone while EET is open. Tap a reminder notification to snooze it.'
     : 'Push is not set up on this device, so reminders are unavailable and timers only ring while EET is open. Turn on push in SYS (on iPhone, from the Home Screen app).', w, 'dim'));
-  return out(lines);
+  return out(lines, { nye: nyeAt });
 }
 
 // ---------------------------------------------------------------- NEWS
@@ -1339,8 +1341,9 @@ export function help(state, w) {
     ['TIMER 25 MIN|8 PM <label> [WARN 10]', 'Timer, with a warning before it ends'],
     ['HOLIDAYS ON / OFF', 'Holiday greetings and decorations on the clock'],
     ['HOLIDAY ADD 3/14 Pi Day', 'Your own holiday or birthday, every year'],
-    ['NYE VIDEO <link> 2:35', 'That moment of a YouTube video at midnight on New Year\'s Eve'],
-    ['NYE FILE 2:35', 'The same with an audio file'],
+    ['NYE VIDEO <link> 2:35', 'That moment of a YouTube or X video at midnight on New Year\'s Eve'],
+    ['NYE FILE 2:35', 'The same with a video or song from your phone'],
+    ['NYE TIME 2:36', 'Move the moment'],
     ['NYE ARM / NYE TEST', 'Get it ready that evening; rehearse the last 30 seconds'],
     ['HOLIDAY TEST HALLOWEEN', 'Preview a holiday on the clock'],
     ['COUNTDOWN 1/8 <text>', 'Days until a date (clock ticker too)'],
