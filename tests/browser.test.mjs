@@ -422,6 +422,9 @@ test('the app in a browser', { skip }, async t => {
         await goTo(0);
         const off = await pg.evaluate(() => window.yt.now() - 155);
         assert.ok(Math.abs(off) < 0.35, `at midnight the video is ${off.toFixed(2)} s off`);
+        await pg.evaluate(() => { window.booms = 0; const o = AudioContext.prototype.createDynamicsCompressor; AudioContext.prototype.createDynamicsCompressor = function () { window.booms++; return o.call(this); }; });
+        for (let i = 0; i < 20; i++) { await pg.clock.runFor(100); await new Promise(z => setTimeout(z, 20)); }
+        assert.equal(await pg.evaluate(() => window.booms), 1, 'the fireworks are heard');
         await goTo(-3);
         assert.match(await text(), /HAPPY NEW YEAR/);
         await shot('midnight');

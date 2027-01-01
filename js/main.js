@@ -1,33 +1,34 @@
-import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612311310';
-import { load, save, settings, saveSettings } from './store.js?v=202612311310';
-import * as api from './api.js?v=202612311310';
-import * as P from './panels.js?v=202612311310';
-import * as audio from './audio.js?v=202612311310';
-import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612311310';
-import { Grid, Screen } from './grid.js?v=202612311310';
-import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612311310';
-import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612311310';
-import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612311310';
-import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612311310';
-import * as rsrc from './radarsrc.js?v=202612311310';
-import * as std from './radar.js?v=202612311310';
-import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612311310';
-import * as score from './nowscore.js?v=202612311310';
-import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612311310';
-import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612311310';
-import * as ambient from './ambient.js?v=202612311310';
-import * as tk from './timekeep.js?v=202612311310';
-import * as hol from './holidays.js?v=202612311310';
-import * as nye from './nye.js?v=202612311310';
-import * as wk from './work.js?v=202612311310';
-import * as nt from './notes.js?v=202612311310';
-import * as swl from './swlui.js?v=202612311310';
-import * as tune from './tune.js?v=202612311310';
-import * as tools from './tools.js?v=202612311310';
-import * as wake from './wake.js?v=202612311310';
-import { shutter } from './shutter.js?v=202612311310';
-import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612311310';
-import * as push from './push.js?v=202612311310';
+import { $, setTimeZone, clockNow, fmtTime, sleep, sunTimes, sunAltitude, clockParts, dateLine, wallClock, fmtHour, localHour, dir8 } from './util.js?v=202612312318';
+import { load, save, settings, saveSettings } from './store.js?v=202612312318';
+import * as api from './api.js?v=202612312318';
+import * as P from './panels.js?v=202612312318';
+import * as audio from './audio.js?v=202612312318';
+import { pressureNum, fmtTempC, fmtFcTemp, fmtSpeed, fmtPressure, fmtDistance } from './units.js?v=202612312318';
+import { Grid, Screen } from './grid.js?v=202612312318';
+import { seg, L, wrap, flow, btn, fit, ascii, len } from './text.js?v=202612312318';
+import { bigText, bigTextScaled, LOGO } from './ascii.js?v=202612312318';
+import { stormText, ltgText, cellLine, cellDetail, alertsDown } from './panels.js?v=202612312318';
+import { AsciiRadar, merc, OFFSETS, LEVELS, COLOR_LEGEND, VEL_LEGEND } from './asciiradar.js?v=202612312318';
+import * as rsrc from './radarsrc.js?v=202612312318';
+import * as std from './radar.js?v=202612312318';
+import { Nowcast, LEAD_MINUTES, REPLAY_LEADS, outlookText, replayTest, scansBetween, wasWet } from './nowcast.js?v=202612312318';
+import * as score from './nowscore.js?v=202612312318';
+import { parseCells, track, nearPasses, passing, hazardText, compass as compass16c } from './cells.js?v=202612312318';
+import { skyScene, localSky, moonPhase, moonName, moonLit } from './clockscene.js?v=202612312318';
+import * as ambient from './ambient.js?v=202612312318';
+import * as tk from './timekeep.js?v=202612312318';
+import * as hol from './holidays.js?v=202612312318';
+import * as nye from './nye.js?v=202612312318';
+import * as boom from './boom.js?v=202612312318';
+import * as wk from './work.js?v=202612312318';
+import * as nt from './notes.js?v=202612312318';
+import * as swl from './swlui.js?v=202612312318';
+import * as tune from './tune.js?v=202612312318';
+import * as tools from './tools.js?v=202612312318';
+import * as wake from './wake.js?v=202612312318';
+import { shutter } from './shutter.js?v=202612312318';
+import { briefLine, afternoonLine, dayOutlook } from './briefline.js?v=202612312318';
+import * as push from './push.js?v=202612312318';
 
 // ------------------------------------------------------------------ state
 if (!settings.radarMode) settings.radarMode = 'ascii';
@@ -259,11 +260,36 @@ setInterval(() => {
 // smoother than the usual redraw for the last seconds
 setInterval(() => { if (clockOn && !takeoverAlerts.length) { const ny = newYear(); if (ny && ny.left < 12e3 && ny.left > -13e3) draw(); } }, 100);
 
+// Fireworks can be heard for ten minutes after midnight on New Year's, fading over the last two,
+// and from 9:00 to 9:15 PM on July 4. Quieter under the midnight video or song.
+function boomVolume() {
+  if (!settings.holidays.sound || (alarm && !alarm.snoozeUntil) || takeoverAlerts.length) return 0;
+  const ny = newYear(), h = ny ? null : holiday();
+  let v = 0;
+  if (ny) v = ny.left > 0 ? 0 : Math.min(1, Math.max(0, (600e3 + ny.left) / 120e3));
+  else if (h?.id === 'july4') v = h.hour >= 21 && h.hour < 21.25 ? 1 : 0;
+  return v * (nye.sounding() ? 0.3 : 0.7);
+}
+const boomed = new Set();
+setInterval(() => {
+  const now = Date.now();
+  if (!clockOn || now - hol.fireworksShown.at > 1000) return;
+  const v = boomVolume(), c = v > 0 ? audio.context() : null;
+  if (!c || c.state !== 'running') return;
+  for (const e of hol.fireworkEvents(hol.fireworksShown.w, now / 1000, now / 1000 + 0.4)) {
+    if (boomed.has(e.key)) continue;
+    boomed.add(e.key);
+    if (boomed.size > 60) boomed.delete(boomed.values().next().value);
+    boom[e.kind](c, c.currentTime + Math.max(0, e.t - Date.now() / 1000), v, e.pan, e.r);
+  }
+}, 150);
+
 // HOLIDAYS ON|OFF, HOLIDAY ADD 3/14 Pi Day, HOLIDAY REMOVE n, HOLIDAY TEST HALLOWEEN
 function holidayCommand(arg, A) {
   const hs = settings.holidays, rest = String(arg || '').replace(/^\S+\s*/, '');
   if (!A) return show('time');
   if (A === 'ON' || A === 'OFF') { hs.on = A === 'ON'; saveSettings(); log(`Holidays on the clock ${A}`); return invalidate(); }
+  if (/^SOUNDS? (ON|OFF)$/.test(A)) { hs.sound = / ON$/.test(A); saveSettings(); log(`Firework sounds ${hs.sound ? 'ON' : 'OFF'}`); return invalidate(); }
   if (/^ADD\b/.test(A)) {
     const h = hol.parseHoliday(rest);
     if (h.error) return log(h.error);

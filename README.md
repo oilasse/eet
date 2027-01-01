@@ -101,7 +101,7 @@ It's a static site with no build step, no backend and no API keys. Everything ru
 | `REMIND DAILY 8 AM <text>`, `REMIND WEEKDAYS 7:40 AM <text>`, `REMIND WEEKLY MON 6 PM <text>` | Repeating reminder |
 | `TIMER 25 MIN`, `TIMER 1:30`, `TIMER 8 PM clock out`, `... WARN 10` | Timer; push when done (and a warning before), alarm tone while EET is open |
 | `TIMER WARN 15` / `0` | Default warning before timers end |
-| `HOLIDAYS ON` / `OFF`, `HOLIDAY ADD 3/14 Pi Day`, `HOLIDAY REMOVE n`, `HOLIDAY TEST HALLOWEEN` | Greetings and decorations on the clock for holidays and your own dates; preview one |
+| `HOLIDAYS ON` / `OFF`, `HOLIDAYS SOUND ON` / `OFF` (fireworks), `HOLIDAY ADD 3/14 Pi Day`, `HOLIDAY REMOVE n`, `HOLIDAY TEST HALLOWEEN` | Greetings and decorations on the clock for holidays and your own dates; preview one |
 | `NYE VIDEO <link> 2:35`, `NYE FILE 2:35` (add `START` to begin there), `NYE TIME 2:36`, `NYE ARM`, `NYE TEST` | Line a YouTube video, a video from a post on X (looked up through [FxEmbed](https://github.com/FxEmbed/FxEmbed)'s API and saved on the device) or your own video or audio file up with midnight on New Year's Eve; arm it that evening; rehearse the last 30 seconds |
 | `COUNTDOWN 1/8 road test`, `COUNTDOWN REMOVE n` | Days until a date, also on the clock ticker |
 | `TIME` | Reminders, timers and countdowns |

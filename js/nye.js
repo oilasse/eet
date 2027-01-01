@@ -7,7 +7,7 @@
 // iPhones only let sound start after a tap, so the video is "armed" beforehand: it plays for a
 // few seconds (which also gets an ad at the start out of the way), is paused, and waits.
 
-import { settings, saveSettings } from './store.js?v=202612311310';
+import { settings, saveSettings } from './store.js?v=202612312318';
 
 const MAX_LEAD = 300;                 // start at most five minutes before midnight
 const LATE = 20e3;                    // nothing new starts later than this after midnight

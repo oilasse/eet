@@ -2,9 +2,9 @@
 // anything typed goes into real inputs laid over it, so it never reaches the command line,
 // whose history is stored in plain text.
 
-import * as swl from './swl.js?v=202612311310';
-import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612311310';
-import { ago } from './util.js?v=202612311310';
+import * as swl from './swl.js?v=202612312318';
+import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612312318';
+import { ago } from './util.js?v=202612312318';
 
 const IDLE = 10 * 60e3;
 let el = null, hooks = null;

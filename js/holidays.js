@@ -121,8 +121,26 @@ function faller(put, w, skyH, t, n, chars, v, cls) {
   }
 }
 
+const SHELL = 4.5;                       // seconds from one launch to the next in a slot; it bursts at a quarter
+export const fireworksShown = { at: 0, w: 0 };
+// Launches and bursts between t0 and t1 (s), for the sounds: [{t, kind, key, pan, r}]
+export function fireworkEvents(w, t0, t1) {
+  const n = w >= 30 ? 3 : 2, out = [];
+  for (let s = 0; s < n; s++) {
+    const off = s * (SHELL / n);
+    for (let c = Math.floor((t0 + off) / SHELL); c <= Math.floor((t1 + off) / SHELL); c++) {
+      const k = c * 7 + s;
+      for (const [kind, f] of [['launch', 0], ['burst', 0.25]]) {
+        const t = (c + f) * SHELL - off;
+        if (t > t0 && t <= t1) out.push({ t, kind, key: `${kind}${k}`, pan: hash(k * 3.7) * 2 - 1, r: hash(k * 8.3) });
+      }
+    }
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
 export function fireworks(put, w, skyH, t) {
-  const n = w >= 30 ? 3 : 2, len = 4.5;
+  fireworksShown.at = Date.now(); fireworksShown.w = w;
+  const n = w >= 30 ? 3 : 2, len = SHELL;
   for (let s = 0; s < n; s++) {
     const tt = t + s * (len / n), k = Math.floor(tt / len) * 7 + s, f = (tt % len) / len;
     const x = Math.round(3 + hash(k * 3.7) * (w - 7)), top = Math.round(1 + hash(k * 5.9) * Math.max(0, skyH * 0.45 - 1));

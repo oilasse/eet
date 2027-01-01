@@ -2,10 +2,10 @@
 // the air now. The schedule is EiBi's (data/shortwave.json, built by tools/mkschedule.py) and
 // is kept for offline use. A match is only ever probable: the station's own ID settles it.
 
-import { parseFreq } from './swl.js?v=202612311310';
-import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612311310';
-import { fmtTime, sunAltitude } from './util.js?v=202612311310';
-import { load, save } from './store.js?v=202612311310';
+import { parseFreq } from './swl.js?v=202612312318';
+import { seg, L, blank, wrap, btn, flow, ascii } from './text.js?v=202612312318';
+import { fmtTime, sunAltitude } from './util.js?v=202612312318';
+import { load, save } from './store.js?v=202612312318';
 
 let S = null, failed = '', loading = null, hooks = { redraw() {}, log() {}, top() {}, go() {} };
 let view = 'freq';                       // 'freq', 'now' or 'find'

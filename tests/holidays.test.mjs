@@ -61,3 +61,15 @@ test('every scene draws in small and tall windows, in any weather, in plain ASCI
     if (process.env.ART && !wx && k === 12 && (h === 7 || h === 18)) console.log(`${name}\n${rows.map(r => `|${r.map(x => x.t).join('')}|`).join('\n')}`);
   }
 });
+
+test('firework sounds match the picture', () => {
+  for (const w of [50, 16]) {
+    const ev = H.fireworkEvents(w, 1000, 1045), b = ev.filter(e => e.kind === 'burst');
+    assert.equal(b.length, w >= 30 ? 30 : 20);
+    assert.equal(new Set(ev.map(e => e.key)).size, ev.length);
+    for (const e of b) {                                   // the flash appears at the burst, not before
+      const flash = t => { let n = 0; H.fireworks((r, c, s) => { if (s === '@') n++; }, w, 12, t); return n; };
+      assert.ok(flash(e.t + 0.05) > flash(e.t - 0.05), `burst at ${e.t}`);
+    }
+  }
+});
